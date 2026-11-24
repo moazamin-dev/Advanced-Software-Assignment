@@ -1,0 +1,89 @@
+@startuml
+title PayLink Payment Lifecycle - Strict State Machine (Phase 1)
+
+top to bottom direction
+skinparam state {
+  BackgroundColor #F8FBFF
+  BorderColor #2E5C8A
+  FontName Arial
+  FontSize 11
+  ArrowColor #2E5C8A
+}
+skinparam note {
+  BackgroundColor #FFF7DF
+  BorderColor #B8860B
+  FontName Arial
+  FontSize 10
+}
+
+state Initiated
+state FundsHeld {
+  entry: lockFundsInHeldBucket()
+  do: waitForLiveCallOrNetCoDailyBatch()
+}
+state SentToBiller {
+  entry: start10sTimeoutTimer() [if liveBiller]
+}
+state Unknown {
+  entry: keepFundsHeld(); blockSameBillRetry()
+  do: runPersistedRequeries(1m, 5m, 15m) & awaitCallbackOrNightlyRecon(max 3 business days)
+}
+state Failed
+state Completed <<Final State>>
+state Rejected <<Final State>>
+state Refunded <<Final State>>
+
+[*] --> Initiated
+
+Initiated --> FundsHeld : [fraudChecksPass && sufficientAvailableFunds] / holdFundsLedger(principal + fee); consumeDailyPrincipalLimit()
+Initiated --> Rejected : [fraudCheckFails || insufficientFunds || billerDisabled] / recordRejectionAudit(); returnSyncError()
+FundsHeld --> SentToBiller : sendToBiller() [liveBiller || netCoDailyCsvUploaded] / transmitPayloadWithUniqueRef()
+SentToBiller --> Completed : billerConfirmsSuccess() / captureHeldFundsLedger(); creditAgentCommissionIfApplicable(); sendCompletionNotif()
+SentToBiller --> Failed : billerRefuses() [businessError || amountMismatch] / recordFailureReason()
+SentToBiller --> Unknown : timeoutAfter(10s) [liveBillerOnly] || malformedResponse() / persistRequeryTimers(1m, 5m, 15m); showStatus("Sent / Processing")
+Unknown --> Completed : laterConfirmed() [requerySuccess || validTopUpNetCallback || settlementFilePaid] / cancelRequeryTimers(); captureHeldFundsLedger(); creditAgentCommissionIfApplicable(); sendCompletionNotif()
+Unknown --> Failed : laterRefused() [requeryRefused || validTopUpNetCallbackFailed || settlementConfirmsNotReceived] / cancelRequeryTimers(); recordFailureReason()
+Failed --> Refunded : releaseHold() / releaseHeldFundsToAvailableLedger(); restoreDailyPrincipalLimit(); sendFailureRefundNotif()
+
+Completed --> [*]
+Rejected --> [*]
+Refunded --> [*]
+
+note right of Initiated
+  GoF State Pattern: Payment delegates events to a concrete state handler.
+  Atomic persistence: every transition writes an immutable
+  PaymentTransition and AuditLogEntry in the same DB transaction.
+end note
+
+note left of FundsHeld
+  FundsHeld internal behaviors:
+  entry / lockFundsInHeldBucket()
+  do / waitForLiveCallOrNetCoDailyBatch()
+  NetCo stays here until daily CSV upload; 10s timer not started.
+end note
+
+note right of SentToBiller
+  SentToBiller internal behavior:
+  entry / start10sTimeoutTimer() [if liveBiller]
+end note
+
+note left of Unknown
+  Unknown internal behaviors:
+  entry / keepFundsHeld(); blockSameBillRetry()
+  do / runPersistedRequeries(1m, 5m, 15m) & awaitCallbackOrNightlyRecon(max 3 business days)
+
+  No auto-refund from Unknown: there is NO Unknown -> Refunded transition.
+  Non-receipt must first be confirmed (Failed), then Failed -> Refunded.
+end note
+
+note right of Failed
+  Failed is the transient pre-refund state required by the
+  Section 2.5 matrix (not final).
+end note
+
+note right of Completed
+  Final states Completed, Rejected and Refunded are immutable.
+  Duplicate callbacks/events are ignored; FR-27 is deferred.
+end note
+
+@enduml

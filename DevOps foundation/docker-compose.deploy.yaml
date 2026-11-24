@@ -1,0 +1,14 @@
+# Server-only override used by deploy.sh: run a prebuilt image (by digest)
+# for both the API and the migration job instead of building from source.
+name: paylink
+
+services:
+  api:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    build: !reset null
+    pull_policy: always
+
+  migrate:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    build: !reset null
+    pull_policy: always

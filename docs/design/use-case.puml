@@ -1,0 +1,231 @@
+@startuml
+title PayLink Backend System - Phase 1 Use Case Model
+
+left to right direction
+skinparam packageStyle rectangle
+
+skinparam usecase {
+  BackgroundColor #F7FBFF
+  BorderColor #2E5C8A
+  ArrowColor #444444
+  FontName Arial
+  FontSize 12
+}
+skinparam actor {
+  BackgroundColor #EAF4E9
+  BorderColor #3C7A45
+  FontName Arial
+  FontSize 12
+}
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #1F3864
+  FontName Arial
+  FontSize 14
+}
+skinparam note {
+  BackgroundColor #FFF7DF
+  BorderColor #B8860B
+  FontName Arial
+  FontSize 10
+}
+
+' ---- Left-side actors (human / internal) ----
+actor "Customer" as Customer
+actor "Agent" as Agent
+actor "Admin" as Admin
+actor "Support Employee" as SupportEmployee
+actor "Finance / Reconciliation Analyst" as FinanceAnalyst
+actor "Compliance Officer / Auditor" as ComplianceAuditor
+
+note left of Customer
+  Single Customer actor represents both
+  Basic and Verified verification levels.
+end note
+
+rectangle "PayLink Backend System" {
+  package "Accounts & Wallet Management" {
+    usecase "Register Account" as UC_Register
+    usecase "Upgrade to Verified" as UC_Upgrade
+    usecase "View Wallet Balance & History" as UC_ViewWallet
+    usecase "Top Up Wallet" as UC_TopUp
+    usecase "Record Ledger Entry" as UC_Ledger
+  }
+
+  package "Biller Catalog & Configuration" {
+    usecase "View Billers & Required Fields" as UC_ViewBillers
+    usecase "Manage Billers & Services" as UC_ManageBillers
+    usecase "Configure Fees, Limits & Promotions" as UC_ConfigureFees
+    usecase "View Daily Totals Report" as UC_DailyTotals
+  }
+
+  package "Bill Inquiry & Payment Processing" {
+    usecase "Run Bill Inquiry" as UC_Inquiry
+    usecase "Pay Bill" as UC_PayBill
+    usecase "Validate Fraud & Limits" as UC_Fraud
+    usecase "Hold Wallet Funds" as UC_HoldFunds
+    usecase "Calculate Fee & Promotion" as UC_Fee
+    usecase "Credit Agent Commission" as UC_Commission
+    usecase "Handle Unknown Payment Re-query" as UC_Requery
+    usecase "Process Async Biller Callback" as UC_Callback
+    usecase "Process NetCo Daily Batch" as UC_NetCoBatch
+    usecase "Refund Failed Payment" as UC_Refund
+  }
+
+  package "Notifications, Support, Audit & Reconciliation" {
+    usecase "Send Payment Notification" as UC_Notify
+    usecase "Retry Failed Notification" as UC_RetryNotify
+    usecase "Search Payment & View History" as UC_SearchPayment
+    usecase "Block / Unblock Account" as UC_BlockUnblock
+    usecase "Generate Daily Reconciliation Report" as UC_Reconcile
+    usecase "Search Audit Log" as UC_SearchAudit
+    usecase "Write Immutable Audit Log" as UC_AuditLog
+  }
+}
+
+' ---- Right-side actors (external systems / schedulers) ----
+actor "Live Biller" as LiveBiller
+actor "ElectroCo" as ElectroCo
+actor "AquaCo" as AquaCo
+actor "TopUpNet" as TopUpNet
+actor "NetCo Batch System" as NetCo
+actor "Notification Provider" as NotificationProvider
+actor "System Scheduler" as Scheduler
+
+ElectroCo --|> LiveBiller
+AquaCo --|> LiveBiller
+TopUpNet --|> LiveBiller
+
+note right of LiveBiller
+  FR-15: live adapters for ElectroCo (REST/JSON),
+  AquaCo (SOAP/XML) and TopUpNet (REST/JSON);
+  NetCo is batch-only.
+end note
+
+note right of Scheduler
+  Triggers 1/5/15-minute re-queries (FR-13),
+  notification retries (FR-23), NetCo batch (FR-15)
+  and nightly reconciliation (FR-26).
+end note
+
+' ---- Actor-to-use-case associations (solid, no arrowheads) ----
+Customer -- UC_Register
+Customer -- UC_Upgrade
+Admin -- UC_Upgrade
+Customer -- UC_ViewWallet
+Customer -- UC_TopUp
+Agent -- UC_TopUp
+Customer -- UC_ViewBillers
+Customer -- UC_Inquiry
+Customer -- UC_PayBill
+Agent -- UC_PayBill
+Customer -- UC_Notify
+Agent -- UC_Notify
+Admin -- UC_ManageBillers
+Admin -- UC_ConfigureFees
+Admin -- UC_DailyTotals
+FinanceAnalyst -- UC_DailyTotals
+SupportEmployee -- UC_SearchPayment
+SupportEmployee -- UC_BlockUnblock
+FinanceAnalyst -- UC_Reconcile
+ComplianceAuditor -- UC_SearchAudit
+
+LiveBiller -- UC_Inquiry
+LiveBiller -- UC_PayBill
+LiveBiller -- UC_Reconcile
+TopUpNet -- UC_Callback
+NetCo -- UC_NetCoBatch
+Scheduler -- UC_NetCoBatch
+Scheduler -- UC_Requery
+Scheduler -- UC_RetryNotify
+Scheduler -- UC_Reconcile
+NotificationProvider -- UC_Notify
+NotificationProvider -- UC_RetryNotify
+
+' ---- <<include>> relationships ----
+UC_TopUp ..> UC_Ledger : <<include>>
+UC_PayBill ..> UC_Ledger : <<include>>
+UC_Refund ..> UC_Ledger : <<include>>
+
+UC_Inquiry ..> UC_Fee : <<include>>
+UC_PayBill ..> UC_Fee : <<include>>
+UC_PayBill ..> UC_Fraud : <<include>>
+UC_PayBill ..> UC_HoldFunds : <<include>>
+
+UC_PayBill ..> UC_AuditLog : <<include>>
+UC_TopUp ..> UC_AuditLog : <<include>>
+UC_ManageBillers ..> UC_AuditLog : <<include>>
+UC_ConfigureFees ..> UC_AuditLog : <<include>>
+UC_BlockUnblock ..> UC_AuditLog : <<include>>
+
+' ---- <<extend>> relationships (arrow points to base use case) ----
+UC_Commission ..> UC_PayBill : <<extend>>
+UC_Requery ..> UC_PayBill : <<extend>>
+UC_Refund ..> UC_PayBill : <<extend>>
+UC_Notify ..> UC_PayBill : <<extend>>
+UC_RetryNotify ..> UC_Notify : <<extend>>
+
+' ---- Extension-point and cross-cutting notes ----
+note bottom of UC_Commission
+  <<extend>> condition: initiated by an Agent
+  AND payment reaches Completed.
+end note
+
+note bottom of UC_Requery
+  <<extend>> condition: live biller timeout > 10s
+  or malformed/unreadable response.
+end note
+
+note bottom of UC_Refund
+  <<extend>> condition: payment transitions to Failed;
+  full hold (principal + fee) is released.
+end note
+
+note bottom of UC_Notify
+  <<extend>> condition: payment reaches Completed or Failed.
+  Rejected is synchronous only.
+end note
+
+note bottom of UC_RetryNotify
+  <<extend>> condition: delivery fails;
+  initial attempt + 3 retries, then Undelivered.
+end note
+
+note bottom of UC_PayBill
+  FR-10: repeated key returns the original result.
+  FR-11: strict state machine; Completed/Rejected/Refunded are final.
+end note
+
+note bottom of UC_Fraud
+  FR-18/FR-19: single and daily limits, velocity >5/60s,
+  blocked-account check; single-payment check has precedence.
+end note
+
+note bottom of UC_Fee
+  FR-16: fixed / 1.5% min 1 / tiered / promotion,
+  2 decimals HALF_UP; fee re-evaluated at payment time.
+end note
+
+note bottom of UC_AuditLog
+  FR-25: every money movement and admin action triggers
+  this use case atomically; audit is append-only.
+  FR-5: every balance change records a ledger entry.
+end note
+
+note bottom of UC_Reconcile
+  FR-26: settlement files from all billers; discrepancies
+  are flagged, never auto-fixed. Unknown is not refunded
+  without confirmed non-receipt.
+end note
+
+note bottom of UC_DailyTotals
+  FR-28: Gross Fees | Commissions Paid | Net Fees,
+  with failures counted per biller.
+end note
+
+note bottom of UC_Callback
+  FR-14: HMAC-SHA256 X-Signature; duplicates by PayLink
+  reference return 200 OK and change nothing.
+end note
+
+@enduml

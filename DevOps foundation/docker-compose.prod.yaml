@@ -1,0 +1,69 @@
+# Production override (Docker Compose >= 2.24 for !override / !reset).
+#   docker compose -f docker-compose.yaml -f docker-compose.prod.yaml up -d
+name: paylink
+
+services:
+  api:
+    build:
+      target: production
+    environment:
+      NODE_ENV: production
+      # Keep V8 heap below the 512M container limit so Node throws/GCs
+      # instead of being OOM-killed mid-payment.
+      NODE_OPTIONS: "--max-old-space-size=384"
+    # !override REPLACES the base list (plain lists are appended on merge,
+    # which would keep the 9229 debugger port published).
+    ports: !override
+      - "${API_PORT:-3000}:3000"
+    volumes: !reset []
+    restart: unless-stopped
+    stop_grace_period: 30s # SIGTERM via tini; let in-flight payments finish
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  migrate:
+    environment:
+      NODE_OPTIONS: "--max-old-space-size=384"
+
+  postgres:
+    ports: !reset []
+    restart: unless-stopped
+
+  redis:
+    restart: unless-stopped
+    command: >-
+      redis-server --appendonly yes
+      --maxmemory 256mb --maxmemory-policy noeviction
+
+  # Scheduled logical dumps with rotation (RPO up to 24h).
+  # Still required for a payments ledger:
+  #   1. copy ${BACKUP_DIR} off the host (object storage / another machine)
+  #   2. rehearse a restore regularly
+  #   3. prefer managed Postgres or WAL archiving (PITR) for a lower RPO
+  postgres-backup:
+    image: prodrigestivill/postgres-backup-local:16
+    container_name: paylink-postgres-backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${DB_NAME:-paylink}
+      POSTGRES_USER: ${DB_USER:-paylink}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      SCHEDULE: "@daily"
+      BACKUP_KEEP_DAYS: 14
+      BACKUP_KEEP_WEEKS: 8
+      BACKUP_KEEP_MONTHS: 12
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+    networks: [paylink-net]

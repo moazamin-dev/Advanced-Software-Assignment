@@ -1,0 +1,24 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # Bumps Dockerfile base image and compose image tags (also picks up tzdata fixes)
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Keeps pinned GitHub Actions current
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

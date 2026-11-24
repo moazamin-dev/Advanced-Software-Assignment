@@ -1,0 +1,18 @@
+# DEV-ONLY add-on. Never copied to servers by CD.
+#   docker compose -f docker-compose.yaml -f docker-compose.tools.yaml up -d pgadmin
+# Requires PGADMIN_EMAIL and PGADMIN_PASSWORD in your local .env.
+name: paylink
+
+services:
+  pgadmin:
+    image: dpage/pgadmin4:8.14
+    container_name: paylink-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:?set PGADMIN_EMAIL in .env}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?set PGADMIN_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5050:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [paylink-net]

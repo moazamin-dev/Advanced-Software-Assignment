@@ -1,0 +1,114 @@
+@startuml
+title PayLink - Refund a Failed Payment Sequence (Phase 1)
+
+autonumber
+skinparam sequenceMessageAlign center
+skinparam sequence {
+  ArrowColor #2E5C8A
+  LifeLineBorderColor #2E5C8A
+  ParticipantBackgroundColor #F8FBFF
+  ParticipantBorderColor #2E5C8A
+  NoteBackgroundColor #FFF7DF
+  NoteBorderColor #B8860B
+}
+
+participant "Failure Trigger\n(Biller / Requery / Callback / Recon)" as Trigger
+participant "PaymentOrchestrator" as Orch
+participant "PaymentStateMachine" as State
+participant "WalletService" as Wallet
+participant "LedgerRepository" as Ledger
+participant "DailyLimitTracker" as Limit
+participant "AuditLogService" as Audit
+queue "NotificationQueue" as NotifQ
+participant "NotificationWorker" as NotifW
+participant "SMS / Push Provider" as Provider
+
+note over Orch, Audit
+  Scope: ONLY FAILED -> REFUNDED.
+  FR-27 post-completion refunds are deferred.
+  UNKNOWN is never auto-refunded without confirmed non-receipt.
+end note
+
+Trigger -> Orch: handlePaymentFailure(paymentRef, failureReason, triggerSource)
+activate Orch
+
+Orch -> State: loadWithLockAndValidate(paymentRef, target=FAILED)
+activate State
+
+alt Payment Already in Final State (REFUNDED, COMPLETED, REJECTED) - Idempotency Guard
+  State --> Orch: NO_OP (final state; transition rejected)
+  deactivate State
+  Orch --> Trigger: 200 OK / Ignored (0 ledger entries, 0 notifications)
+  deactivate Orch
+else Payment in SENT_TO_BILLER or UNKNOWN
+  State --> Orch: VALID (SENT_TO_BILLER / UNKNOWN -> FAILED)
+  deactivate State
+
+  Orch -> State: transitionTo(FAILED, triggerSource)
+  activate State
+  State --> Orch: PaymentTransition recorded (timestamp, triggerSource)
+  deactivate State
+
+  opt Was in UNKNOWN
+    Orch -> Orch: Cancel remaining persisted RequerySchedule timers (1m, 5m, 15m)
+    note right of Orch: Non-receipt confirmed before refund; no timer fires again.
+  end
+
+  group Atomic DB Transaction
+    Orch -> Wallet: releaseHold(payerWalletId, totalAmount, paymentRef)
+    activate Wallet
+    Wallet -> Ledger: Insert LedgerEntry(RELEASE, HELD debit, totalAmount, paymentRef)
+    activate Ledger
+    Ledger --> Wallet: immutable entry persisted
+    deactivate Ledger
+    Wallet -> Ledger: Insert LedgerEntry(RELEASE, AVAILABLE credit, totalAmount, paymentRef)
+    activate Ledger
+    Ledger --> Wallet: immutable entry persisted
+    deactivate Ledger
+    Wallet --> Orch: hold released; balances remain ledger-derived
+    deactivate Wallet
+
+    Orch -> Limit: restoreDailyPrincipal(customerId, principalAmount, paymentCairoDate)
+    activate Limit
+    Limit --> Orch: daily allowance restored (fees excluded)
+    deactivate Limit
+
+    Orch -> State: transitionTo(REFUNDED)
+    activate State
+    State --> Orch: REFUNDED (final state)
+    deactivate State
+
+    Orch -> Audit: recordAudit(actor="SYSTEM", triggerSource, walletId, totalAmount, beforeBalances, afterBalances)
+    activate Audit
+    Audit --> Orch: audit record committed (rollback if write fails)
+    deactivate Audit
+  end
+
+  Orch -> Orch: COMMIT atomic transaction (all-or-nothing)
+
+  Orch ->> NotifQ: Enqueue PaymentFailedNotification(paymentRef, customerId, agentId, failureReason)
+  activate NotifQ
+  NotifQ ->> NotifW: Deliver message (SMS + Push for customer; SMS + In-Terminal for agent)
+  deactivate NotifQ
+  activate NotifW
+
+  NotifW -> Provider: Attempt 1: sendSMS & sendPush
+  activate Provider
+  Provider --> NotifW: delivery result
+  deactivate Provider
+
+  alt Provider Fails / Timeout
+    NotifW -> NotifW: Persist retry state in DB; up to 3 retries (10s, 45s, 2.5m - 4 attempts max)
+    opt All 4 Attempts Fail
+      NotifW -> NotifW: Mark channel UNDELIVERED; store last error (payment stays REFUNDED)
+    end
+  else Provider Succeeds
+    NotifW -> NotifW: Mark channel DELIVERED; no further retries
+  end
+  deactivate NotifW
+
+  Orch --> Trigger: FAILED / REFUNDED acknowledged (notification asynchronous)
+  deactivate Orch
+end
+
+@enduml

@@ -1,0 +1,269 @@
+@startuml
+title PayLink Relational Schema - Phase 1 (Crows Foot ERD)
+
+hide circle
+skinparam linetype ortho
+
+entity "accounts" as accounts {
+  * id : BIGINT <<PK>>
+  --
+  * mobile_number : VARCHAR(20) <<UK>>
+  * full_name : VARCHAR(120)
+  * role : VARCHAR(20)
+  * verification_level : VARCHAR(10)
+  * status : VARCHAR(20)
+  blocked_until : TIMESTAMP
+  block_reason : VARCHAR(255)
+  * created_at : TIMESTAMP
+}
+
+entity "wallets" as wallets {
+  * id : BIGINT <<PK>>
+  --
+  * account_id : BIGINT <<FK,UK>>
+  * currency : VARCHAR(3) DEFAULT 'EGP'
+  * created_at : TIMESTAMP
+}
+
+entity "ledger_entries" as ledger_entries {
+  * id : BIGINT <<PK>>
+  --
+  * wallet_id : BIGINT <<FK>>
+  payment_id : BIGINT <<FK>>
+  * entry_type : VARCHAR(20)
+  * bucket : VARCHAR(10)
+  * amount : DECIMAL(19,2)
+  * currency : VARCHAR(3) DEFAULT 'EGP'
+  reference_code : VARCHAR(100)
+  * created_at : TIMESTAMP
+}
+
+entity "billers" as billers {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(30) <<UK>>
+  * name : VARCHAR(120)
+  * biller_type : VARCHAR(10)
+  * fee_strategy_type : VARCHAR(20)
+  fee_config_json : TEXT
+  * is_active : BOOLEAN
+  * created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "biller_input_fields" as biller_input_fields {
+  * id : BIGINT <<PK>>
+  --
+  * biller_id : BIGINT <<FK>>
+  * field_name : VARCHAR(50)
+  * label : VARCHAR(120)
+  * data_type : VARCHAR(20)
+  * is_required : BOOLEAN
+  validation_regex : VARCHAR(255)
+  * display_order : INT
+}
+
+entity "promotions" as promotions {
+  * id : BIGINT <<PK>>
+  --
+  * biller_id : BIGINT <<FK>>
+  * start_date : DATE
+  * end_date : DATE
+  * is_active : BOOLEAN
+  * created_by : BIGINT <<FK>>
+  * created_at : TIMESTAMP
+}
+
+entity "bill_quotes" as bill_quotes {
+  * id : BIGINT <<PK>>
+  --
+  * customer_id : BIGINT <<FK>>
+  * biller_id : BIGINT <<FK>>
+  * subscriber_identifier : VARCHAR(100)
+  * bill_amount : DECIMAL(19,2)
+  * quoted_fee : DECIMAL(19,2)
+  * currency : VARCHAR(3) DEFAULT 'EGP'
+  * expires_at : TIMESTAMP
+  * created_at : TIMESTAMP
+}
+
+entity "payments" as payments {
+  * id : BIGINT <<PK>>
+  --
+  * payment_ref : VARCHAR(64) <<UK>>
+  quote_id : BIGINT <<FK>>
+  * customer_id : BIGINT <<FK>>
+  * payer_wallet_id : BIGINT <<FK>>
+  agent_id : BIGINT <<FK>>
+  * biller_id : BIGINT <<FK>>
+  * subscriber_identifier : VARCHAR(100)
+  * principal_amount : DECIMAL(19,2)
+  * service_fee : DECIMAL(19,2)
+  * total_amount : DECIMAL(19,2)
+  * commission_amount : DECIMAL(19,2)
+  * currency : VARCHAR(3) DEFAULT 'EGP'
+  * state : VARCHAR(20)
+  biller_reference : VARCHAR(100)
+  failure_reason : VARCHAR(255)
+  * cairo_business_date : DATE
+  * created_at : TIMESTAMP
+  finalized_at : TIMESTAMP
+}
+
+entity "payment_transitions" as payment_transitions {
+  * id : BIGINT <<PK>>
+  --
+  * payment_id : BIGINT <<FK>>
+  * from_state : VARCHAR(20)
+  * to_state : VARCHAR(20)
+  * trigger_source : VARCHAR(100)
+  * occurred_at : TIMESTAMP
+}
+
+entity "idempotency_keys" as idempotency_keys {
+  * id : BIGINT <<PK>>
+  --
+  * actor_id : BIGINT <<FK>>
+  * endpoint : VARCHAR(100)
+  * idem_key : VARCHAR(128) <<UK>>
+  * request_hash : VARCHAR(128)
+  * status : VARCHAR(20)
+  response_code : INT
+  response_body : TEXT
+  * expires_at : TIMESTAMP
+}
+
+entity "requery_schedules" as requery_schedules {
+  * id : BIGINT <<PK>>
+  --
+  * payment_id : BIGINT <<FK>>
+  * attempt_number : INT
+  * scheduled_at : TIMESTAMP
+  * status : VARCHAR(20)
+  executed_at : TIMESTAMP
+}
+
+entity "biller_callbacks" as biller_callbacks {
+  * id : BIGINT <<PK>>
+  --
+  * payment_ref : VARCHAR(64) <<UK>>
+  * biller_code : VARCHAR(30)
+  * callback_status : VARCHAR(20)
+  * signature_valid : BOOLEAN
+  raw_payload : TEXT
+  * received_at : TIMESTAMP
+}
+
+entity "notifications" as notifications {
+  * id : BIGINT <<PK>>
+  --
+  * payment_id : BIGINT <<FK>>
+  * recipient_account_id : BIGINT <<FK>>
+  * channel : VARCHAR(20)
+  * status : VARCHAR(20)
+  * attempt_count : INT
+  next_retry_at : TIMESTAMP
+  last_error : TEXT
+  * created_at : TIMESTAMP
+}
+
+entity "settlement_files" as settlement_files {
+  * id : BIGINT <<PK>>
+  --
+  * biller_id : BIGINT <<FK>>
+  * business_date : DATE
+  * file_hash : VARCHAR(128) <<UK>>
+  * status : VARCHAR(20)
+  processed_at : TIMESTAMP
+}
+
+entity "reconciliation_discrepancies" as reconciliation_discrepancies {
+  * id : BIGINT <<PK>>
+  --
+  * settlement_file_id : BIGINT <<FK>>
+  * payment_ref : VARCHAR(64)
+  * discrepancy_type : VARCHAR(30)
+  * paylink_amount : DECIMAL(19,2)
+  * biller_amount : DECIMAL(19,2)
+  * currency : VARCHAR(3) DEFAULT 'EGP'
+  * resolved : BOOLEAN
+  * created_at : TIMESTAMP
+}
+
+entity "system_configurations" as system_configurations {
+  * config_key : VARCHAR(100) <<PK>>
+  --
+  * config_value : VARCHAR(255)
+  * is_runtime_editable : BOOLEAN
+  * updated_by : BIGINT <<FK>>
+  * updated_at : TIMESTAMP
+}
+
+entity "audit_logs" as audit_logs {
+  * id : BIGINT <<PK>>
+  --
+  actor_id : BIGINT <<FK>>
+  * actor_type : VARCHAR(20)
+  * action : VARCHAR(100)
+  * target_table : VARCHAR(50)
+  * target_id : VARCHAR(64)
+  reason : TEXT
+  before_json : TEXT
+  after_json : TEXT
+  * created_at : TIMESTAMP
+}
+
+accounts ||--o| wallets : owns
+accounts ||--o{ bill_quotes : requests
+accounts ||--o{ payments : initiates
+accounts ||--o{ payments : acts_as_agent
+accounts ||--o{ idempotency_keys : uses
+accounts ||--o{ promotions : creates
+accounts ||--o{ notifications : receives
+accounts ||--o{ audit_logs : acts
+accounts ||--o{ system_configurations : updates
+
+wallets ||--o{ ledger_entries : posts
+payments |o--o{ ledger_entries : referenced_by
+
+billers ||--o{ biller_input_fields : defines
+billers ||--o{ promotions : offers
+billers ||--o{ bill_quotes : quoted_for
+billers ||--o{ payments : processes
+billers ||--o{ settlement_files : settles
+
+bill_quotes |o--o| payments : becomes
+payments ||--o{ payment_transitions : records
+payments ||--o{ requery_schedules : schedules
+payments ||--o{ notifications : notifies
+payments ||--o| biller_callbacks : receives
+payments |o--o{ reconciliation_discrepancies : compared_in
+
+settlement_files ||--o{ reconciliation_discrepancies : flags
+
+note right of wallets
+  wallets has NO mutable balance columns.
+  Available / held balances are computed via SUM(ledger_entries.amount) grouped by bucket.
+  ledger_entries and audit_logs are strictly append-only: UPDATE and DELETE are forbidden
+  at DB/repository level; neither table has an updated_at column.
+end note
+
+note right of payments
+  state ENUM: INITIATED, FUNDS_HELD, SENT_TO_BILLER, COMPLETED,
+  FAILED, UNKNOWN, REJECTED, REFUNDED.
+  REJECTED is retained from FR-11 / FR-18 / FR-19 and the approved state machine.
+end note
+
+note right of idempotency_keys
+  Composite UNIQUE (actor_id, endpoint, idem_key); 24h TTL.
+end note
+
+note right of requery_schedules
+  attempt_number 1, 2, 3 maps to persisted timers at 1m, 5m, 15m.
+end note
+
+note right of audit_logs
+  Append-only; 5-year retention; zero secrets or card PANs.
+end note
+
+@enduml

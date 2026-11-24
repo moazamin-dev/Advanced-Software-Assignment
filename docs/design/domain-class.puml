@@ -1,0 +1,491 @@
+@startuml
+title PayLink Domain Class Model - Phase 1
+
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+skinparam packageStyle rectangle
+top to bottom direction
+
+skinparam class {
+  BackgroundColor #F8FBFF
+  BorderColor #2E5C8A
+  FontName Arial
+  FontSize 11
+}
+skinparam interface {
+  BackgroundColor #EEF6FF
+  BorderColor #1F4E79
+  FontName Arial
+  FontSize 11
+}
+skinparam enum {
+  BackgroundColor #FFF7DF
+  BorderColor #B8860B
+  FontName Arial
+  FontSize 10
+}
+skinparam note {
+  BackgroundColor #FFFFFF
+  BorderColor #888888
+  FontName Arial
+  FontSize 10
+}
+
+package "Accounts & Wallet" {
+  abstract class Account {
+    +accountId: String
+    +role: Role
+    +status: AccountStatus
+    +blockedUntil: Instant
+    +verificationLevel: VerificationLevel
+    +isActive(): boolean
+  }
+
+  class Customer {
+    +nationalId: String
+    +mobileNumber: String
+  }
+  class Agent {
+    +terminalId: String
+    +creditCommission(amount: Money): void
+  }
+  class Admin {
+    +configureSystem(config: SystemConfiguration): void
+  }
+  class SupportEmployee {
+    +blockAccount(reason: String): void
+  }
+  class FinanceAnalyst {
+    +runReconciliation(file: SettlementFile): ReconciliationReport
+  }
+  class Auditor {
+    +searchAuditLog(): AuditLogEntry[]
+  }
+
+  class Wallet {
+    +walletId: String
+    +getAvailableBalance(): Money
+    +getHeldBalance(): Money
+    +postEntry(entry: LedgerEntry): void
+  }
+
+  class LedgerEntry <<immutable>> {
+    +entryId: String
+    +type: LedgerEntryType
+    +balanceBucket: BalanceBucket
+    +amount: Money
+    +referenceId: String
+    +createdAt: Instant
+  }
+
+  class Money <<Value Object>> {
+    +amount: BigDecimal
+    +currency: String = "EGP"
+    +add(other: Money): Money
+    +subtract(other: Money): Money
+  }
+
+  enum Role {
+    CUSTOMER
+    AGENT
+    ADMIN
+    SUPPORT
+    FINANCE_ANALYST
+    AUDITOR
+  }
+  enum AccountStatus {
+    ACTIVE
+    BLOCKED
+    VELOCITY_BLOCKED
+  }
+  enum VerificationLevel {
+    BASIC
+    VERIFIED
+  }
+  enum LedgerEntryType {
+    TOP_UP
+    HOLD
+    RELEASE
+    CAPTURE
+    COMMISSION
+  }
+  enum BalanceBucket {
+    AVAILABLE
+    HELD
+  }
+}
+
+package "Biller Catalog & Integration" {
+  enum BillerType {
+    LIVE
+    BATCH
+  }
+
+  class Biller {
+    +code: String
+    +name: String
+    +billerType: BillerType
+    +active: boolean
+    +disable(): void
+  }
+  class BillerService {
+    +serviceCode: String
+    +name: String
+    +active: boolean
+  }
+  class InputFieldDefinition <<Value Object>> {
+    +name: String
+    +label: String
+    +dataType: String
+    +required: boolean
+    +validationRegex: String
+  }
+  class BillQuote <<Value Object>> {
+    +quoteId: String
+    +subscriberIdentifier: String
+    +billAmount: Money
+    +quotedFee: Money
+    +expiresAt: Instant
+    +isValid(now: Instant): boolean
+  }
+
+  interface BillerAdapter {
+    +inquire(subscriber: String): BillQuote
+    +pay(payment: Payment): PaymentState
+    +queryStatus(billerReference: String): PaymentState
+  }
+  class BillerAdapterFactory {
+    +createAdapter(biller: Biller): BillerAdapter
+  }
+  class ElectroCoAdapter
+  class AquaCoAdapter
+  class TopUpNetAdapter
+  class NetCoBatchAdapter
+}
+
+package "Fees & Fraud Rules" {
+  interface FeeStrategy {
+    +calculate(principal: Money, service: BillerService): Money
+  }
+  class FixedFeeStrategy
+  class PercentageFeeStrategy
+  class TieredFeeStrategy
+
+  class Promotion <<Value Object>> {
+    +billerCode: String
+    +startDate: LocalDate
+    +endDate: LocalDate
+    +active: boolean
+    +customerTimezone: String = "Africa/Cairo"
+    +appliesOn(date: LocalDate): boolean
+  }
+
+  class SystemConfiguration {
+    +basicDailyLimit: Money
+    +verifiedDailyLimit: Money
+    +basicTopUpLimit: Money
+    +verifiedTopUpLimit: Money
+    +singlePaymentMin: Money
+    +singlePaymentMax: Money
+    +electricityFee: Money
+    +waterFee: Money
+    +mobileFeeRate: BigDecimal
+    +mobileMinFee: Money
+    +internetTier1Fee: Money
+    +internetTier2Fee: Money
+    +internetTierThreshold: Money
+    +customerTimezone: String = "Africa/Cairo"
+  }
+
+  enum FraudDecision {
+    APPROVED
+    REJECTED
+  }
+  interface FraudCheckHandler {
+    +handle(payment: Payment, account: Account): FraudDecision
+  }
+  class AccountStatusCheck
+  class VelocityCheck
+  class SinglePaymentLimitCheck
+  class DailyLimitCheck
+}
+
+package "Payment Processing" {
+  enum PaymentState {
+    INITIATED
+    FUNDS_HELD
+    SENT_TO_BILLER
+    COMPLETED
+    FAILED
+    UNKNOWN
+    REFUNDED
+    REJECTED
+  }
+  enum CallbackResult {
+    SUCCESS
+    FAILED
+  }
+
+  class IdempotencyKey <<Value Object>> {
+    +actorId: String
+    +endpoint: String
+    +key: String
+    +expiresAt: Instant
+    +matches(other: IdempotencyKey): boolean
+  }
+
+  class PaymentTransition <<immutable>> {
+    +fromState: PaymentState
+    +toState: PaymentState
+    +trigger: String
+    +actorId: String
+    +occurredAt: Instant
+  }
+
+  class Payment {
+    +paymentRef: String
+    +idempotencyKey: IdempotencyKey
+    +principalAmount: Money
+    +serviceFee: Money
+    +totalAmount: Money
+    +commissionAmount: Money
+    +billerReference: String
+    +state: PaymentState
+    +stateHistory: PaymentTransition[]
+    +holdFunds(): void
+    +markSent(): void
+    +complete(): void
+    +fail(): void
+    +markUnknown(): void
+    +refund(): void
+  }
+
+  interface PaymentStateHandler {
+    +holdFunds(payment: Payment): void
+    +markSent(payment: Payment): void
+    +complete(payment: Payment): void
+    +fail(payment: Payment): void
+    +markUnknown(payment: Payment): void
+    +refund(payment: Payment): void
+  }
+
+  class InitiatedState
+  class FundsHeldState
+  class SentToBillerState
+  class UnknownState
+  class CompletedState
+  class FailedState
+  class RefundedState
+  class RejectedState
+
+  class RequerySchedule {
+    +attemptAt1m: Instant
+    +attemptAt5m: Instant
+    +attemptAt15m: Instant
+    +attemptCount: int
+    +nextAttemptAt: Instant
+    +markAttempted(at: Instant): void
+  }
+
+  class BillerCallbackLog <<immutable>> {
+    +callbackId: String
+    +signature: String
+    +paylinkPaymentRef: String
+    +result: CallbackResult
+    +receivedAt: Instant
+    +processed: boolean
+  }
+}
+
+package "Notifications, Reconciliation & Audit" {
+  enum NotificationChannel {
+    SMS
+    PUSH
+    IN_TERMINAL
+    EMAIL
+  }
+  enum NotificationStatus {
+    PENDING
+    DELIVERED
+    UNDELIVERED
+  }
+  enum SettlementFileStatus {
+    RECEIVED
+    INVALID
+    PROCESSED
+    DUPLICATE
+  }
+  enum DiscrepancyReason {
+    AMOUNT_MISMATCH
+    MISSING_IN_PAYLINK
+    MISSING_IN_FILE
+    DUPLICATE_LINE
+    UNRESOLVED_UNKNOWN
+    CONFLICTING_CALLBACK
+  }
+
+  class Notification {
+    +notificationId: String
+    +channel: NotificationChannel
+    +status: NotificationStatus
+    +attemptCount: int
+    +nextRetryAt: Instant
+    +lastError: String
+    +markDelivered(): void
+    +scheduleRetry(at: Instant): void
+  }
+
+  class SettlementFile {
+    +fileId: String
+    +billerCode: String
+    +businessDate: LocalDate
+    +lineCount: int
+    +receivedAt: Instant
+    +status: SettlementFileStatus
+  }
+
+  class ReconciliationReport {
+    +reportId: String
+    +reportDate: LocalDate
+    +generatedAt: Instant
+    +matchedCount: int
+    +unresolvedCount: int
+  }
+
+  class DiscrepancyItem <<immutable>> {
+    +itemId: String
+    +reason: DiscrepancyReason
+    +paymentRef: String
+    +billerReference: String
+    +expectedAmount: Money
+    +actualAmount: Money
+    +flaggedAt: Instant
+  }
+
+  class AuditLogEntry <<immutable>> {
+    +auditId: String
+    +actorId: String
+    +action: String
+    +targetId: String
+    +reason: String
+    +beforeValue: String
+    +afterValue: String
+    +timestamp: Instant
+  }
+}
+
+' ---- Accounts & Wallet relationships ----
+Account <|-- Customer
+Account <|-- Agent
+Account <|-- Admin
+Account <|-- SupportEmployee
+Account <|-- FinanceAnalyst
+Account <|-- Auditor
+
+Customer "1" --> "1" Wallet : wallet
+Agent "1" --> "1" Wallet : wallet
+Wallet *-- "0..*" LedgerEntry : entries
+LedgerEntry "0..*" --> "1" Money : amount
+Wallet ..> Money : derives
+
+' ---- Biller Catalog & Integration relationships ----
+Biller *-- "1..*" BillerService : services
+Biller *-- "1..*" InputFieldDefinition : inputFields
+BillerService "0..*" --> "1" FeeStrategy : feeStrategy
+BillQuote "0..*" --> "1" BillerService : forService
+BillerAdapter "1" --> "1" Biller : adapterFor
+BillerAdapterFactory "1" --> "0..*" Biller : selectsFor
+ElectroCoAdapter ..|> BillerAdapter
+AquaCoAdapter ..|> BillerAdapter
+TopUpNetAdapter ..|> BillerAdapter
+NetCoBatchAdapter ..|> BillerAdapter
+
+' ---- Fees & Fraud Rules relationships ----
+FixedFeeStrategy ..|> FeeStrategy
+PercentageFeeStrategy ..|> FeeStrategy
+TieredFeeStrategy ..|> FeeStrategy
+Promotion "0..*" --> "1" Biller : appliesTo
+FraudCheckHandler "0..*" --> "0..1" FraudCheckHandler : nextHandler
+AccountStatusCheck ..|> FraudCheckHandler
+VelocityCheck ..|> FraudCheckHandler
+SinglePaymentLimitCheck ..|> FraudCheckHandler
+DailyLimitCheck ..|> FraudCheckHandler
+FraudCheckHandler ..> SystemConfiguration : reads
+
+' ---- Payment Processing relationships ----
+Payment "0..*" --> "1" Account : payerAccount
+Payment "0..*" --> "1" Account : customerAccount
+Payment "0..*" --> "1" Wallet : sourceWallet
+Payment "0..*" --> "0..1" BillQuote : basedOnQuote
+Payment "0..*" --> "1" BillerService : service
+Payment *-- "1..*" PaymentTransition : stateHistory
+Payment "0..*" --> "1" PaymentStateHandler : currentHandler
+Payment *-- "0..1" RequerySchedule : requerySchedule
+Payment *-- "0..*" BillerCallbackLog : callbacks
+Payment "1" --> "0..*" Notification : notifications
+
+InitiatedState ..|> PaymentStateHandler
+FundsHeldState ..|> PaymentStateHandler
+SentToBillerState ..|> PaymentStateHandler
+UnknownState ..|> PaymentStateHandler
+CompletedState ..|> PaymentStateHandler
+FailedState ..|> PaymentStateHandler
+RefundedState ..|> PaymentStateHandler
+RejectedState ..|> PaymentStateHandler
+
+Payment ..> FraudCheckHandler : validatedBy
+Payment ..> BillerAdapter : sentVia
+
+' ---- Notifications, Reconciliation & Audit relationships ----
+SettlementFile "1" --> "0..1" ReconciliationReport : produces
+ReconciliationReport *-- "0..*" DiscrepancyItem : discrepancies
+DiscrepancyItem "0..*" --> "0..1" Payment : aboutPayment
+
+' ---- Explanatory notes ----
+note right of Money
+  Exact decimal arithmetic only: BigDecimal,
+  scale 2, RoundingMode.HALF_UP, currency EGP.
+end note
+
+note right of Wallet
+  No mutable balance fields. Balances are derived
+  by summing immutable LedgerEntry values.
+end note
+
+note right of SystemConfiguration
+  Runtime-editable: fees, promotions, payment/top-up limits.
+  Static constants: commission 40%, velocity >5/60s -> 10m,
+  biller timeout 10s, requery 1/5/15m, notification retries 3.
+end note
+
+note right of PaymentState
+  REJECTED is included from the approved state machine
+  (FR-11/FR-18/FR-19). Completed, Rejected and Refunded are final.
+end note
+
+note right of BillerAdapterFactory
+  Adding a biller or applying ElectroCo v2 changes only
+  the integration package plus configuration.
+end note
+
+note right of RequerySchedule
+  Persisted timers survive restarts; UNKNOWN is never
+  refunded automatically.
+end note
+
+note right of BillerCallbackLog
+  HMAC-SHA256 signature verified; duplicates deduplicated
+  by PayLink payment reference.
+end note
+
+note right of Notification
+  1 initial attempt + 3 exponential retries (10s, 45s, 2.5m),
+  then marked UNDELIVERED.
+end note
+
+note right of AuditLogEntry
+  Append-only, written in the same transaction as the
+  money movement or admin action.
+end note
+
+@enduml

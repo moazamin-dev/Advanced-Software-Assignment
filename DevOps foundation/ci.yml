@@ -1,0 +1,154 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [develop]
+  workflow_call: # CD calls this, so nothing deploys without a green CI
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Only cancel superseded PR runs; never cancel a CI run that gates a deploy
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  lint-and-unit:
+    name: Lint & unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test -- --ci --coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage
+          retention-days: 7
+
+  e2e:
+    name: E2E tests (real schema via migrations)
+    runs-on: ubuntu-latest
+    needs: lint-and-unit
+    services:
+      postgres:
+        image: postgres:16.16-alpine3.23
+        env:
+          POSTGRES_USER: paylink
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: paylink_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U paylink -d paylink_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7.4-alpine3.23
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      TZ: Africa/Cairo
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USER: paylink
+      DB_PASSWORD: ci_password
+      DB_NAME: paylink_test
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+      JWT_SECRET: ci_only_secret_value_not_used_elsewhere
+      BILLER_CALLBACK_HMAC_SECRET: ci_only_hmac_value_not_used_elsewhere
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # Apply the real schema so e2e tests exercise the ledger/constraints.
+      # Assumes a package.json script "migration:run" (ts-node/CLI variant).
+      - name: Run DB migrations
+        run: npm run migration:run
+      - run: npm run test:e2e
+
+  security:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+
+  docker-build:
+    name: Docker build, scan + prod migration check
+    runs-on: ubuntu-latest
+    needs: lint-and-unit
+    services:
+      postgres:
+        image: postgres:16.16-alpine3.23
+        env:
+          POSTGRES_USER: paylink
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: paylink_migrate
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U paylink -d paylink_migrate"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build production image (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: production
+          load: true
+          push: false
+          tags: paylink-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Scan image with Trivy (HIGH,CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: paylink-api:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      # Exercise the EXACT path production uses (compiled migrations, prod-only
+      # node_modules, same entrypoint). Run twice: the second run must be a no-op.
+      - name: Run migrations with the production image (twice)
+        run: |
+          for run in 1 2; do
+            echo "--- migration run ${run} ---"
+            docker run --rm --network host \
+              -e NODE_ENV=production -e TZ=Africa/Cairo \
+              -e DB_HOST=localhost -e DB_PORT=5432 \
+              -e DB_USER=paylink -e DB_PASSWORD=ci_password -e DB_NAME=paylink_migrate \
+              -e JWT_SECRET=ci_only_secret_value_not_used_elsewhere \
+              -e BILLER_CALLBACK_HMAC_SECRET=ci_only_hmac_value_not_used_elsewhere \
+              paylink-api:ci npm run migration:run:prod
+          done

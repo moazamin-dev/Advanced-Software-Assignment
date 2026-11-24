@@ -1,0 +1,235 @@
+name: CD
+
+# main       -> CI -> build, scan, push (sha tag) -> deploy STAGING
+# tag v*.*.* -> CI -> PROMOTE the exact image already built from that commit
+#               (no rebuild) -> deploy PRODUCTION after environment approval
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false # never cancel a deployment mid-flight
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------- gate
+  ci:
+    name: CI gate
+    uses: ./.github/workflows/ci.yml
+
+  # ------------------------------------------------- build once (main only)
+  build:
+    name: Build, scan, push
+    if: github.ref == 'refs/heads/main'
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # only this job (and promote) may write packages
+    outputs:
+      image: ${{ steps.vars.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute image name and tag
+        id: vars
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 1) build locally and scan BEFORE anything reaches the registry
+      - name: Build (load only)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: production
+          load: true
+          push: false
+          provenance: false
+          tags: ${{ steps.vars.outputs.image }}:${{ steps.vars.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: "Scan with Trivy (same policy as CI - HIGH,CRITICAL)"
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.vars.outputs.image }}:${{ steps.vars.outputs.tag }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      # 2) only a clean image is pushed (cache makes this near-instant).
+      # No "latest" tag: immutable sha tag + digest only.
+      - name: Push
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: production
+          push: true
+          provenance: true
+          tags: ${{ steps.vars.outputs.image }}:${{ steps.vars.outputs.tag }}
+          cache-from: type=gha
+
+  # ------------------------------------------------------------- staging
+  deploy-staging:
+    name: Deploy to staging
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy deploy files
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          source: "docker-compose.yaml,docker-compose.prod.yaml,docker-compose.deploy.yaml,deploy.sh"
+          target: ${{ vars.DEPLOY_PATH }}
+
+      - name: Deploy (by digest)
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          API_IMAGE: ${{ needs.build.outputs.image }}@${{ needs.build.outputs.digest }}
+          GHCR_USER: ${{ secrets.GHCR_PULL_USER }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          envs: API_IMAGE,GHCR_USER,GHCR_PULL_TOKEN
+          script_stop: true
+          script: |
+            cd "${{ vars.DEPLOY_PATH }}"
+            chmod +x deploy.sh
+            ./deploy.sh
+
+      - name: Smoke test
+        run: |
+          for i in {1..12}; do
+            curl -fsS "${{ vars.STAGING_URL }}/health" && exit 0
+            echo "Waiting for API... ($i/12)"; sleep 10
+          done
+          exit 1
+
+  # ----------------------------------------------- promote (tags only)
+  promote:
+    name: Promote tested image
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.resolve.outputs.image }}
+      digest: ${{ steps.resolve.outputs.digest }}
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve image built from this exact commit
+        id: resolve
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          SRC="${IMAGE}:sha-${GITHUB_SHA::7}"
+          if ! DIGEST=$(docker buildx imagetools inspect "$SRC" --format '{{json .Manifest}}' | jq -r .digest); then
+            echo "No image for ${GITHUB_SHA::7}. Tag a commit that already passed the main pipeline."
+            exit 1
+          fi
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          # add the release tag to the SAME digest (no rebuild)
+          docker buildx imagetools create -t "${IMAGE}:${GITHUB_REF_NAME}" "${IMAGE}@${DIGEST}"
+
+  # ---------------------------------------------------------- production
+  deploy-production:
+    name: Deploy to production
+    needs: promote
+    runs-on: ubuntu-latest
+    # Add "Required reviewers" to the production environment in repo settings
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy deploy files
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.PRODUCTION_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          source: "docker-compose.yaml,docker-compose.prod.yaml,docker-compose.deploy.yaml,deploy.sh"
+          target: ${{ vars.DEPLOY_PATH }}
+
+      - name: Deploy (by digest)
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          API_IMAGE: ${{ needs.promote.outputs.image }}@${{ needs.promote.outputs.digest }}
+          GHCR_USER: ${{ secrets.GHCR_PULL_USER }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+        with:
+          host: ${{ secrets.PRODUCTION_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          envs: API_IMAGE,GHCR_USER,GHCR_PULL_TOKEN
+          script_stop: true
+          script: |
+            cd "${{ vars.DEPLOY_PATH }}"
+            chmod +x deploy.sh
+            ./deploy.sh
+
+      - name: Smoke test
+        id: smoke
+        run: |
+          for i in {1..12}; do
+            curl -fsS "${{ vars.PRODUCTION_URL }}/health" && exit 0
+            echo "Waiting for API... ($i/12)"; sleep 10
+          done
+          exit 1
+
+      # Advance the rollback target ONLY after the external smoke test passed.
+      - name: Mark release as known-good
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.PRODUCTION_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          script: |
+            cd "${{ vars.DEPLOY_PATH }}"
+            ./deploy.sh confirm
+
+      # Roll back if the deploy or the smoke test failed (but not if only the
+      # confirm step failed after a healthy release).
+      - name: Roll back image on failure
+        if: failure() && steps.smoke.outcome != 'success'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.PRODUCTION_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          script: |
+            cd "${{ vars.DEPLOY_PATH }}"
+            ./deploy.sh rollback

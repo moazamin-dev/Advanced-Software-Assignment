@@ -1,0 +1,169 @@
+@startuml
+title PayLink - Pay a Bill Sequence (Phase 1)
+
+autonumber
+skinparam sequenceMessageAlign center
+skinparam sequence {
+  ArrowColor #2E5C8A
+  ActorBorderColor #3C7A45
+  LifeLineBorderColor #2E5C8A
+  ParticipantBackgroundColor #F8FBFF
+  ParticipantBorderColor #2E5C8A
+  NoteBackgroundColor #FFF7DF
+  NoteBorderColor #B8860B
+}
+
+actor "Customer / Agent" as Actor
+participant "PaymentController" as API
+participant "IdempotencyService" as Idem
+participant "PaymentOrchestrator" as Orch
+participant "FeeStrategy / Promo" as Fee
+participant "FraudCheckChain" as Fraud
+participant "Wallet & Ledger" as Wallet
+participant "BillerAdapter" as Biller
+participant "AuditLogService" as Audit
+queue "Notification / Requery\nScheduler" as Async
+
+Actor -> API: POST /payments (quoteId, idempotencyKey, payerId, customerId)
+activate API
+
+API -> Idem: checkCompositeKey(actorId, endpoint, key, payloadHash)
+activate Idem
+
+alt Duplicate / Conflict (FR-10)
+  Idem --> API: Replay cached response (200 OK if completed/rejected) OR 409 Conflict (in-flight / payload mismatch)
+  deactivate Idem
+  API --> Actor: Cached result / 409 Conflict
+  deactivate API
+else New distinct request
+  Idem --> API: NEW_REQUEST (store in-flight key)
+  deactivate Idem
+
+  API -> Orch: pay(payload, actorId, customerId)
+  activate Orch
+
+  Orch -> Fee: calculateFee(billerCode, principal, customerTime)
+  activate Fee
+  Fee --> Orch: fee (BigDecimal, 2 dp HALF_UP, promotion at payment time)
+  deactivate Fee
+
+  opt Quote expired (>7 days) OR quoted fee changed (e.g. promo ended) (FR-8, FR-16)
+    Orch --> API: QUOTE_EXPIRED / FEE_CHANGED_RECONFIRM
+    API --> Actor: Prompt for new inquiry / re-confirmation
+    note over Actor, Orch: Terminal branch: no Payment created; client must re-quote or re-confirm with a new key.
+  end
+
+  Orch -> Orch: Create Payment in INITIATED (idempotencyKey, principal, fee, total)
+
+  Orch -> Fraud: validate(customer, payer, principal)
+  activate Fraud
+  Fraud -> Fraud: AccountStatusCheck (ACTIVE / BLOCKED / VELOCITY_BLOCKED)
+  Fraud -> Fraud: VelocityCheck (>5 distinct INITIATED / 60s -> 10m block; skipped for Agent traffic)
+  Fraud -> Fraud: SinglePaymentLimitCheck (5.00-10,000.00 EGP)
+  Fraud -> Fraud: DailyLimitCheck (5,000 Basic / 30,000 Verified principal, Cairo day)
+  Fraud --> Orch: FraudDecision (APPROVED or REJECTED + reason)
+  deactivate Fraud
+
+  Orch -> Wallet: holdFunds(payerWalletId, totalAmount, paymentRef)
+  activate Wallet
+
+  alt Fraud rejected OR insufficient available balance (FR-11, FR-18, FR-19)
+    Wallet --> Orch: HOLD_FAILED (no ledger entry, no limit consumed)
+    deactivate Wallet
+    Orch -> Orch: INITIATED -> REJECTED (final state)
+    Orch -> Audit: writeAuditLogEntry(REJECTED, actor, paymentRef, reason)
+    activate Audit
+    Audit --> Orch: audit persisted
+    deactivate Audit
+    Orch -> Idem: saveResult(key, REJECTED, reason)
+    activate Idem
+    Idem --> Orch: cached rejection stored
+    deactivate Idem
+    Orch --> API: 422 / 400 Rejected (specific reason)
+    API --> Actor: 422 / 400 Rejected (no SMS / push)
+    deactivate Orch
+    deactivate API
+  else Fraud passed AND funds held (FR-5, FR-12, FR-25)
+    Wallet -> Wallet: Lock wallet; verify available >= totalAmount (no negative balance under concurrency)
+    Wallet -> Wallet: Write immutable LedgerEntry(HOLD, AVAILABLE to HELD, totalAmount, paymentRef)
+    Wallet -> Wallet: Consume customer daily principal limit (Cairo day)
+    Orch -> Audit: writeAtomic(AuditLogEntry: HOLD, actor, paymentRef, before/after)
+    activate Audit
+    Audit --> Orch: TX committed (ledger + limit + audit)
+    deactivate Audit
+    Wallet --> Orch: HOLD_OK (FUNDS_HELD)
+    deactivate Wallet
+    Orch -> Orch: INITIATED -> FUNDS_HELD
+
+    Orch -> Orch: FUNDS_HELD -> SENT_TO_BILLER
+    note right of Orch: NetCo BATCH stays in FUNDS_HELD until the daily CSV upload.
+
+    Orch -> Biller: pay(billerRef, subscriberId, principal)
+    activate Biller
+
+    alt Biller confirms success (200 OK) (FR-11, FR-17)
+      Biller --> Orch: SUCCESS (billerReference)
+      deactivate Biller
+      Orch -> Orch: SENT_TO_BILLER -> COMPLETED
+      Orch -> Wallet: captureFunds(paymentRef, HELD)
+      activate Wallet
+      Wallet -> Wallet: LedgerEntry(CAPTURE on HELD) finalizes held amount as spent
+      opt Agent payment AND fee > 0 (FR-17)
+        Wallet -> Wallet: LedgerEntry(COMMISSION, 40% of fee HALF_UP to Agent AVAILABLE)
+      end
+      Orch -> Audit: writeAtomic(AuditLogEntry: COMPLETED / COMMISSION)
+      activate Audit
+      Audit --> Orch: TX committed
+      deactivate Audit
+      Wallet --> Orch: CAPTURE_OK
+      deactivate Wallet
+      Orch -> Idem: saveResult(key, COMPLETED, response)
+      activate Idem
+      Idem --> Orch: cached success stored
+      deactivate Idem
+      Orch ->> Async: PaymentCompletedEvent
+      activate Async
+      Async ->> Async: Notify SMS + Push/In-Terminal; 1 initial + 3 retries (10s, 45s, 2.5m)
+      deactivate Async
+      note right of Async: Provider outage never rolls back the Completed payment.
+      Orch --> API: 200 OK (COMPLETED)
+      API --> Actor: 200 OK (COMPLETED)
+      deactivate Orch
+      deactivate API
+    else Biller refuses (4xx / business error) (FR-12, FR-22)
+      Biller --> Orch: REFUSED (reason)
+      deactivate Biller
+      Orch -> Orch: SENT_TO_BILLER -> FAILED
+      Orch ->> Async: RefundFailedPaymentCommand + PaymentFailedEvent
+      activate Async
+      Async ->> Async: FAILED -> REFUNDED; release full hold; failure notification with retries
+      deactivate Async
+      Orch -> Idem: saveResult(key, FAILED, reason)
+      activate Idem
+      Idem --> Orch: cached failure stored
+      deactivate Idem
+      Orch --> API: FAILED status
+      API --> Actor: FAILED status (refund and notification processed asynchronously)
+      deactivate Orch
+      deactivate API
+    else Timeout (>10s) OR malformed response (FR-13, FR-15)
+      Biller --> Orch: No valid answer within 10s / malformed response
+      deactivate Biller
+      Orch -> Orch: SENT_TO_BILLER -> UNKNOWN (funds stay HELD)
+      Orch ->> Async: Persist RequerySchedule timers (1m, 5m, 15m)
+      activate Async
+      Async ->> Async: Timers survive restart; UNKNOWN is never auto-refunded
+      deactivate Async
+      Orch -> Idem: saveResult(key, UNKNOWN, "Sent / Processing")
+      activate Idem
+      Idem --> Orch: cached pending result stored
+      deactivate Idem
+      Orch --> API: 202 Accepted ("Sent / Processing")
+      API --> Actor: 202 Accepted ("Sent / Processing")
+      deactivate Orch
+      deactivate API
+    end
+  end
+end
+
+@enduml
