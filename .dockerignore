@@ -1,0 +1,11 @@
+.git
+.github
+node_modules
+dist
+coverage
+.env
+*.log
+backups
+.deploy.lock
+.candidate_image
+.good_image
