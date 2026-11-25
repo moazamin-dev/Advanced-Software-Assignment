@@ -52,7 +52,7 @@ jobs:
 
       # 1) build locally and scan BEFORE anything reaches the registry
       - name: Build (load only)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: production
@@ -75,7 +75,7 @@ jobs:
       # No "latest" tag: immutable sha tag + digest only.
       - name: Push
         id: push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: production
