@@ -49,7 +49,7 @@ services:
   #   2. rehearse a restore regularly
   #   3. prefer managed Postgres or WAL archiving (PITR) for a lower RPO
   postgres-backup:
-    image: prodrigestivill/postgres-backup-local:16
+    image: prodrigestivill/postgres-backup-local:18
     container_name: paylink-postgres-backup
     restart: unless-stopped
     depends_on:
