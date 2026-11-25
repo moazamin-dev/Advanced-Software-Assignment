@@ -24,7 +24,7 @@ ENV TZ=Africa/Cairo
 # -----------------------------------------------------------------------------
 FROM base AS deps
 COPY package.json package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm \
+RUN --mount=type=cache,target=/root/.npm,id=paylink-npm-deps \
     npm ci
 
 # -----------------------------------------------------------------------------
@@ -48,8 +48,10 @@ RUN npm run build
 # -----------------------------------------------------------------------------
 FROM base AS prod-deps
 COPY package.json package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci --omit=dev && npm cache clean --force
+# No `npm cache clean --force`: the cache mount is not in the final image, and
+# cleaning it races with the parallel `deps` stage sharing the same cache dir.
+RUN --mount=type=cache,target=/root/.npm,id=paylink-npm-prod-deps \
+    npm ci --omit=dev
 
 # -----------------------------------------------------------------------------
 # production: final minimal image
