@@ -65,7 +65,7 @@ services:
     networks: [paylink-net]
 
   postgres:
-    image: postgres:16.16-alpine3.23
+    image: postgres:18.7-alpine3.23
     container_name: paylink-postgres
     environment:
       POSTGRES_USER: ${DB_USER:-paylink}
