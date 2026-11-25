@@ -60,13 +60,13 @@ jobs:
           push: false
           tags: paylink-api:ci
 
-      - name: Validate Compose file
-        run: docker compose config -q
-
       - name: Create local .env for the stack
         run: |
           cp .env.example .env
           sed -i 's/CHANGE_ME/ci_only_value/g' .env
+
+      - name: Validate Compose file
+        run: docker compose config -q
 
       - name: Start the full stack
         run: docker compose up -d --build --wait
