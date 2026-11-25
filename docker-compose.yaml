@@ -33,6 +33,12 @@ services:
     volumes:
       - ./:/app
       - api_node_modules:/app/node_modules
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
     depends_on:
       postgres:
         condition: service_healthy
@@ -78,7 +84,7 @@ services:
     networks: [paylink-net]
 
   redis:
-    image: redis:7.4-alpine3.23
+    image: redis:7.4-alpine3.22
     container_name: paylink-redis
     # AOF for durability; noeviction so queue jobs are never silently dropped.
     # Redis is NOT the source of truth: requery_schedules / notifications live

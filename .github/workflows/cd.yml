@@ -3,10 +3,10 @@ name: CD
 # main       -> CI -> build, scan, push (sha tag) -> deploy STAGING
 # tag v*.*.* -> CI -> PROMOTE the exact image already built from that commit
 #               (no rebuild) -> deploy PRODUCTION after environment approval
+# Parked for Phase 2: re-enable push/tag triggers after GHCR credentials,
+# server secrets and a deployment environment are configured.
 on:
-  push:
-    branches: [main]
-    tags: ["v*.*.*"]
+  workflow_dispatch:
 
 concurrency:
   group: cd-${{ github.ref }}
