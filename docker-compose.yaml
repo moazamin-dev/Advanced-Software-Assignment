@@ -84,7 +84,7 @@ services:
     networks: [paylink-net]
 
   redis:
-    image: redis:7.4-alpine3.22
+    image: redis:8.4-alpine3.22
     container_name: paylink-redis
     # AOF for durability; noeviction so queue jobs are never silently dropped.
     # Redis is NOT the source of truth: requery_schedules / notifications live
