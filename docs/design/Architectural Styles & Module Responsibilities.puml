@@ -1,0 +1,68 @@
+@startuml
+title PayLink - Diagram 1: Architectural Styles & Module Responsibilities
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam wrapWidth 260
+skinparam maxMessageSize 260
+skinparam rectangle {
+  RoundCorner 8
+  BorderThickness 1
+}
+skinparam packageStyle rectangle
+skinparam legend {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+
+legend right
+  |= Style |= Role |
+  | <back:#E3F2FD>1) Web Services</back> | External edge, REST/webhooks, outbound clients |
+  | <back:#FFF3E0>2) Pipe-and-Filter</back> | Sequential fail-fast verification and batch reconciliation pipelines |
+  | <back:#E8F5E9>3) Layered (N-tier)</back> | API -> Domain/Orchestration -> Persistence with financial consistency |
+  | <back:#F3E5F5>4) Event-Based / Plug-in</back> | Isolated biller adapters behind a facade (extensibility) |
+  | <back:#FCE4EC>5) Messaging</back> | Durable async queues/timers/retries (restart-safe) |
+endlegend
+
+package "1) Web Services\nExternal Edge & API Gateway" as WS #E3F2FD {
+  rectangle "API Gateway / Edge\n(TLS, routing)" as WSEdge
+  rectangle "REST Endpoints\n(Mobile & Agent)\n/payments, /quotes, /wallets,\n/admin/*, /support/*" as WSRoutes
+  rectangle "Incoming Webhook Endpoint\nPOST /webhooks/billers/topupnet\nHMAC-SHA256 X-Signature" as WSWebhook
+  rectangle "Outbound HTTP Clients\n(External biller & SMS calls)" as WSOut
+}
+
+package "2) Pipe-and-Filter\nSequential Verification & Reconciliation Pipelines" as PF #FFF3E0 {
+  rectangle "Pre-Payment Verification Pipeline\n1. Auth & RBAC\n2. Idempotency Key\n3. Decimal & Runtime Limits\n4. Fraud & Velocity Rule\n5. Wallet Balance & Daily Limit Check" as PFPPre
+  rectangle "Webhook Verification Pipeline\n1. HMAC-SHA256 Signature\n2. Deduplication (payment_ref)\n3. Forward Event" as PFPWebhook
+  rectangle "Nightly Settlement Reconciliation Pipeline\n1. Parse CSV/XML\n2. Deduplicate\n3. Match Ledger\n4. Flag Discrepancies (Paid-in-file vs Failed-in-DB)\n5. Write Audit" as PFPRecon
+}
+
+package "3) Layered (N-tier)\nCore Application & Financial Consistency Engine" as LY #E8F5E9 {
+  rectangle "API / Controller Layer\n(Routes validated requests)" as LYApi
+  rectangle "Domain & Payment Orchestration Layer\nState machine:\nInquiry -> Held -> Completed / Failed -> Refunded / Unknown\nFixed rules: 40% commission, 10s timeout, velocity rules\nRuntime config: fees, promotions, daily limits" as LYDomain
+  rectangle "Persistence / Repository Layer\nACID transactions, row-level locking\nAppend-only LedgerEntry & Audit Log\nBalances derived from SUM(ledger), exact DECIMAL math" as LYPersist
+}
+
+package "4) Event-Based / Plug-in\nBiller Isolation & Extensibility" as EB #F3E5F5 {
+  rectangle "Biller Integration Facade\n(Standard Biller Interface)" as EBF
+  rectangle "AquaCo Plug-in\n(REST/JSON adapter)" as EBAqua
+  rectangle "ElectroCo v2 Plug-in\n(piasters + signed requests)" as EBElectro
+  rectangle "TopUpNet Plug-in\n(async REST + callback correlation)" as EBTopUp
+  rectangle "NetCo Plug-in\n(batch / CSV workflow)" as EBNetCo
+  rectangle "Future Biller Plug-ins\n(config + adapter only)" as EBFuture
+  note right of EBF
+    NFR-4 Isolation Boundary:
+    adding/updating a biller touches only this package
+    plus configuration; core layers unchanged.
+  end note
+}
+
+package "5) Messaging\nAsynchronous Durable Queues & Timers" as MQ #FCE4EC {
+  rectangle "Durable Message Broker\n(Restart-safe persisted state)" as MQBroker
+  rectangle "Unknown Payment Re-query Scheduler\n1m / 5m / 15m timers (max 3 business days hold)" as MQRequery
+  rectangle "Velocity Block Timer\n10-minute fraud block expiration" as MQVelocity
+  rectangle "Notification Retry Queue\nAsync SMS/Push/Email retries (outages never fail payments)" as MQNotify
+}
+
+@enduml

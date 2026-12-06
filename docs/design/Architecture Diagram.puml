@@ -1,0 +1,137 @@
+@startuml
+title PayLink - Comprehensive System Architecture
+top to bottom direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam wrapWidth 250
+skinparam maxMessageSize 260
+skinparam linetype ortho
+skinparam rectangle {
+  RoundCorner 8
+  BorderThickness 1
+}
+skinparam packageStyle rectangle
+skinparam legend {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+
+actor "Mobile App Client" as Mobile
+actor "Agent Terminal" as AgentTerm
+
+rectangle "External Third-Party Biller APIs\n(AquaCo REST/JSON, ElectroCo v2 signed, TopUpNet async, NetCo CSV/batch)" as BillerAPIs
+rectangle "SMS / Push / Email Provider" as SMSProv
+rectangle "Biller Settlement File Sources\n(Nightly CSV/XML drops)" as SettlementSrc
+
+' 1) Web Services
+package "1) Web Services (External Edge & API Gateway Layer)" as WS_PKG {
+  rectangle "API Gateway / Web Service Edge\n(Stateless REST/HTTP, TLS termination, routing)" as Edge
+  rectangle "REST Endpoints (Mobile & Agent)\nAuthN/AuthZ context\n/payments, /quotes, /wallets, /topups, /admin/*, /support/*" as RestAPI
+  rectangle "Incoming Webhook Endpoints\nTopUpNet callbacks, HMAC-SHA256 X-Signature header\nPOST /webhooks/billers/topupnet" as Webhooks
+  rectangle "Outbound HTTP Clients\nBiller REST/SOAP calls (via plug-ins)\nSMS Provider API calls (async via queues)" as Outbound
+}
+
+Mobile --> RestAPI : HTTPS/REST (JSON)
+AgentTerm --> RestAPI : HTTPS/REST (JSON)
+RestAPI --> Edge : route validated traffic
+Webhooks --> Edge : HMAC Webhook (HTTPS)
+Edge --> Outbound : HTTPS to externals (when invoked)
+
+' 2) Pipe-and-Filter
+package "2) Pipe-and-Filter (Sequential Verification & Reconciliation Pipelines)" as PF_PKG {
+  rectangle "Pre-Payment Verification Pipeline (fail-fast)\n1) Auth & RBAC Filter\n2) Idempotency Key Filter\n3) Decimal Precision & Runtime Payment Limits Filter\n4) Fraud & Velocity Rule Filter\n5) Wallet Balance & Daily Payment Limit Check Filter" as PrePayPipe
+  rectangle "Webhook Verification Pipeline\n1) HMAC-SHA256 XSignature Filter\n2) Callback Deduplication Filter (payment_ref)\n3) Payment State Handler (forward event)" as WebhookPipe
+  rectangle "Nightly Settlement Reconciliation Pipeline (Batch)\n1) Parse Settlement File\n2) Deduplicate Records\n3) Match Against Immutable Ledger\n4) Flag Discrepancies (Paid-in-file vs Failed-in-DB)\n5) Write Audit Records" as ReconPipe
+}
+
+Edge --> PrePayPipe : HTTPS/REST (forward request)
+Edge --> WebhookPipe : HMAC Webhook (forward callback)
+SettlementSrc --> ReconPipe : Scheduled batch ingest (CSV/XML)
+
+' 3) Layered (N-tier)
+package "3) Layered (N-tier) Core Application & Financial Consistency Engine" as LY_PKG {
+  rectangle "API / Controller Layer\nRoutes validated requests from Web Services\nand Pipe-and-Filter gates" as ApiLayer
+  rectangle "Domain & Payment Orchestration Layer\nDeterministic Payment State Machine:\nInquiry -> Held -> Completed / Failed -> Refunded / Unknown\nFixed core rules (40% commission, 10s timeout, velocity rules)\nRuntime config (fees, promotions, daily limits)" as DomainLayer
+  rectangle "Persistence / Repository Layer\nACID transactions, row-level locking (concurrency safety)\nAppend-only: Immutable Ledger (LedgerEntry), Audit Log\nBalances derived from ledger SUM (no mutable balance columns)\nExact decimal arithmetic (DECIMAL/BigDecimal)\nStores Idempotency Keys, Persisted Timers, Runtime Config" as RepoLayer
+}
+
+PrePayPipe --> ApiLayer : Sequential Pipe (pass/fail)
+WebhookPipe --> DomainLayer : Verified callback event (in-process)
+ApiLayer --> DomainLayer : Service calls / orchestration
+DomainLayer --> RepoLayer : Repository calls (ACID boundaries)
+ReconPipe --> DomainLayer : Reconciliation jobs / discrepancy events
+ReconPipe --> RepoLayer : Read ledger + write audit/discrepancy records
+
+' 4) Event-Based (Plug-in)
+package "4) Event-Based (Plug-in Architecture for Biller Isolation & Extensibility)" as EB_PKG {
+  rectangle "Biller Integration Module (Facade)\nStandard Biller Interface / Adapter contract" as BillerFacade
+  rectangle "Biller Plug-in: AquaCo\n(REST/JSON adapter)\n10s timeout isolation, protocol mapping" as AquaPlug
+  rectangle "Biller Plug-in: ElectroCo v2\n(signed requests, piasters mapping)\n10s timeout isolation, rename + unit conversion" as ElectroPlug
+  rectangle "Biller Plug-in: TopUpNet\n(async REST + callback correlation)\n10s timeout / async handling" as TopUpPlug
+  rectangle "Biller Plug-in: NetCo (Batch)\n(daily CSV workflow)\nHeld until batch result; reconciliation-driven resolution" as NetCoPlug
+  rectangle "Future Plug-in Biller(s)\n(add via config + adapter only; zero core changes)" as FuturePlug
+}
+
+DomainLayer --> BillerFacade : Biller Interface calls (sync/async)
+BillerFacade --> AquaPlug : Plug-in Interface
+BillerFacade --> ElectroPlug : Plug-in Interface
+BillerFacade --> TopUpPlug : Plug-in Interface
+BillerFacade --> NetCoPlug : Plug-in Interface
+BillerFacade ..> FuturePlug : Plug-in Interface (extensible)
+
+AquaPlug --> Outbound : HTTPS/REST (AquaCo)
+ElectroPlug --> Outbound : HTTPS/Signed REST (ElectroCo v2)
+TopUpPlug --> Outbound : HTTPS/REST + correlation IDs
+NetCoPlug --> Outbound : Batch file exchange / status checks
+Outbound --> BillerAPIs : External API calls
+
+TopUpPlug --> Webhooks : Callback emitted by TopUpNet (HMAC Webhook)\nenters Webhook Verification Pipeline
+
+' 5) Messaging
+package "5) Messaging (Asynchronous Durable Queues & Timers)" as MQ_PKG {
+  rectangle "Durable Message Broker / Queues\n(restart-safe, persisted state)" as Broker
+  rectangle "Unknown Payment Re-query Scheduler\nPersisted timers: 1m, 5m, 15m\n(max 3 business days hold)\nre-query via BillerFacade" as RequeryQ
+  rectangle "Velocity Block Timer\nPersisted 10-minute fraud block expiration\nunblock via Domain/Repo" as VelocityQ
+  rectangle "Notification Retry Queue\nAsync delivery + retries to SMS Provider\n(SMS outage never fails completed payments)\nattempts/backoff persisted" as NotifyQ
+}
+
+DomainLayer --> Broker : Async Queue (publish events/commands)
+Broker --> RequeryQ : schedule/poll timers
+Broker --> VelocityQ : schedule block expiry
+Broker --> NotifyQ : enqueue notifications
+RequeryQ --> BillerFacade : Event/command to Biller query (plug-in)
+VelocityQ --> RepoLayer : Timer fired -> update account status (ACID)
+NotifyQ --> Outbound : send SMS/Push/Email (async)
+Outbound --> SMSProv : SMS Provider API (retries on failure)
+
+' ACID / Immutable boundary
+package "PostgreSQL (ACID / Immutable Boundary)" as DB_PKG {
+  database "PayLink RDBMS\nLedgerEntry (append-only, derived balances)\nAudit Log (append-only, 100% coverage)\nIdempotency Keys\nPersisted Timers/Schedules\nRuntime Config\nRow-level locks + ACID transactions" as PG
+}
+
+RepoLayer --> PG : ACID SQL (transactions, row locks, immutable inserts)
+
+note right of BillerFacade
+  Isolation boundary (Event-Based):
+  Per-biller adapter + 10s timeout.
+  One biller outage/slow response does not block others.
+  Adding/updating a biller touches only Biller Integration + config.
+end note
+
+note bottom of PG
+  Immutable & ACID boundary:
+  No mutable wallet balance columns; balances = SUM(ledger_entries).
+  Ledger, Audit, Idempotency, Timers, Config persisted durably.
+end note
+
+legend right
+  |= Style |= Description |
+  | 1) Web Services | API Gateway/Web hooks + outbound clients |
+  | 2) Pipe-and-Filter | Sequential verification + reconciliation pipelines |
+  | 3) Layered (N-tier) | API -> Domain/Orchestration -> Persistence |
+  | 4) Event-Based (Plug-in) | Biller adapters (isolated plug-ins) |
+  | 5) Messaging | Durable queues/timers/retries (restart-safe) |
+endlegend
+
+@enduml
