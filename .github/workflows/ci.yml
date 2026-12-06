@@ -26,7 +26,7 @@ jobs:
     env:
       DB_PASSWORD: ci_only_value
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Compose reads .env for interpolation and env_file before ANY command,
       # including `config`, `logs` and `down`. Create it first.
