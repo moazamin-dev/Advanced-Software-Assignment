@@ -34,7 +34,7 @@ jobs:
       image: ${{ steps.vars.outputs.image }}
       digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Compute image name and tag
         id: vars
@@ -93,7 +93,7 @@ jobs:
       name: staging
       url: ${{ vars.STAGING_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Copy deploy files
         uses: appleboy/scp-action@v0.1.7
@@ -173,7 +173,7 @@ jobs:
       name: production
       url: ${{ vars.PRODUCTION_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Copy deploy files
         uses: appleboy/scp-action@v0.1.7
