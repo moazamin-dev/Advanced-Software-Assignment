@@ -105,7 +105,7 @@ jobs:
           target: ${{ vars.DEPLOY_PATH }}
 
       - name: Deploy (by digest)
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@v1.2.5
         env:
           API_IMAGE: ${{ needs.build.outputs.image }}@${{ needs.build.outputs.digest }}
           GHCR_USER: ${{ secrets.GHCR_PULL_USER }}
@@ -185,7 +185,7 @@ jobs:
           target: ${{ vars.DEPLOY_PATH }}
 
       - name: Deploy (by digest)
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@v1.2.5
         env:
           API_IMAGE: ${{ needs.promote.outputs.image }}@${{ needs.promote.outputs.digest }}
           GHCR_USER: ${{ secrets.GHCR_PULL_USER }}
@@ -212,7 +212,7 @@ jobs:
 
       # Advance the rollback target ONLY after the external smoke test passed.
       - name: Mark release as known-good
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.PRODUCTION_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
@@ -225,7 +225,7 @@ jobs:
       # confirm step failed after a healthy release).
       - name: Roll back image on failure
         if: failure() && steps.smoke.outcome != 'success'
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.PRODUCTION_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
