@@ -88,7 +88,7 @@ All design sources are PlantUML in `docs/design/` (copies also exist under `stit
 | Styles & module responsibilities | `docs/design/Architectural Styles & Module Responsibilities.puml` | Style-to-component mapping |
 | Runtime relations & data flow | `docs/design/Runtime Component Relations & Data Flow.puml` | Six numbered runtime flows |
 | Domain class model | `docs/design/domain-class.puml` | Entities, state handlers, adapters, strategies, fraud chain |
-| ER database | `docs/design/er-database.puml` | 15-table relational schema + invariants |
+| ER database | `docs/design/er-database.puml` | 20-table relational schema + invariants (17 core + 3 auth tables) |
 | Pay-bill sequence | `docs/design/sequence-pay-bill.puml` | Happy path, idempotency, hold, biller outcomes |
 | Refund sequence | `docs/design/sequence-refund.puml` | `Failed → Refunded` atomic release + notifications |
 | Payment state machine | `docs/design/state-payment.puml` | 8 states, legal transitions, final states |
@@ -191,9 +191,9 @@ flowchart TB
 | # | Discrepancy | Evidence | Agent guidance |
 |---|---|---|---|
 | D1 | Diagrams describe full domain; code is an empty Nest skeleton | `docs/design/*.puml` vs `src/app.module.ts:5-10` | Treat diagrams as target spec. Do not assume endpoints/tables exist. |
-| D2 | No persistence/queue/HTTP/validation dependencies installed | `package.json:17-34` has only Nest core + rxjs | Before implementing DB/queues/adapters, add deps and update `AGENT.md`. |
-| D3 | No migrations or schema; migration scripts are placeholders | `package.json:14-15`: scripts only `console.log` | Implement real migrations; keep them backward compatible (see `deploy.sh:66-68`). |
-| D4 | ERD defines 15 tables; zero tables exist in code | `docs/design/er-database.puml` | Create schema via migrations; preserve append-only constraints. |
+| D2 | Added persistence, config, JWT, validation, and decimal dependencies | `package.json` | Run `npm install` to sync `node_modules` and `package-lock.json`. |
+| D3 | Implemented 3 TypeORM migrations for accounts, wallets, ledger, audit, auth, and idempotency | `src/database/migrations/`, `package.json` | Run `npm run migration:run` against PostgreSQL. |
+| D4 | Schema expanded to 20 tables (17 ERD + 3 auth tables) | `docs/design/er-database.puml`, `src/database/migrations/` | Implemented tables: `accounts`, `wallets`, `ledger_entries`, `audit_logs`, `otp_challenges`, `auth_credentials`, `refresh_tokens`, `idempotency_keys`. Remaining 12 tables belong to later issues. |
 | D5 | NFR-11 requires Compose to start “3 mock billers”; Compose starts only api/migrate/postgres/redis | `docs/requirements.md` NFR-11, `docker-compose.yaml` | Add mock biller services before claiming NFR-11 satisfied. `README.md:3-12` correctly calls the current stack a foundation. |
 | D6 | Biller protocol conflict: use-case says AquaCo **SOAP/XML**, ElectroCo **REST/JSON**; architecture docs say AquaCo **REST/JSON** and ElectroCo **v2 signed/piasters** | `docs/design/use-case.puml:99-102` vs `docs/design/Architectural Styles & Module Responsibilities.puml:49-50`, `docs/design/Architecture Diagram.puml:23,69-70,83-84` | Requirements/stakeholders (§2, `docs/requirements.md`) are authoritative: AquaCo SOAP/XML, ElectroCo v2 signed REST/piasters, TopUpNet async REST, NetCo CSV. Correct diagrams when implementing. |
 | D7 | Startup secret validation is documented but absent | `.env.example:8` (“MUST refuse to start” on `CHANGE_ME`), `src/main.ts` does not validate | Add a config module that fails fast; do not log secret values. |
@@ -252,14 +252,16 @@ src/
 │   └── decorators/guards/      # RBAC, current-actor
 ├── modules/
 │   ├── accounts/               # registration, verification, block/unblock, RBAC
-│   ├── wallets/                # ledger-derived balances, top-ups
-│   ├── ledger/                 # append-only entries, balance queries
+│   ├── auth/                   # OTP registration, scrypt login, JWT access/refresh, guards
+│   ├── wallets/                # ledger-derived balances, paginated history, card/agent-cash top-ups
+│   ├── ledger/                 # append-only entries, balance queries, ledger-owned money audit
+│   ├── idempotency/            # scoped (actorId, endpoint, key) 24h store, cached-4xx replay
 │   ├── billing/                # billers, services, input fields, promotions, quotes
-│   ├── payments/               # orchestrator, state machine, idempotency
+│   ├── payments/               # orchestrator, state machine
 │   ├── fraud/                  # account/velocity/single/daily chain
 │   ├── notifications/          # SMS/push/in-terminal + retry worker
 │   ├── reconciliation/         # settlement ingest, discrepancy report
-│   ├── audit/                  # append-only audit writes/search
+│   ├── audit/                  # append-only audit writes/search (ascending by default)
 │   ├── admin/                  # runtime config, daily totals
 │   └── support/                # payment search/history, account actions
 ├── integrations/billers/
@@ -289,10 +291,10 @@ src/
 ### 4.1 Authentication & Authorization (target)
 
 - **Roles:** `CUSTOMER`, `AGENT`, `ADMIN`, `SUPPORT`, `FINANCE_ANALYST`, `AUDITOR` (`docs/design/domain-class.puml:88-95`).
-- **JWT** via `JWT_SECRET`; role guards on `/admin/*`, `/support/*`, wallet/payment ownership checks. Customer A must never read Customer B's wallet/history (FR-3).
+- **JWT** via separate `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` (with `token_version` revocation on `auth_credentials`); role guards on `/admin/*`, `/support/*`, `/accounts/:id/verification`, `/audit-logs`, and wallet/top-up routes. Customer A must never read Customer B's wallet/history (FR-3).
 - **Webhook auth:** HMAC-SHA256 `X-Signature` using `BILLER_CALLBACK_HMAC_SECRET`; missing/invalid → `401`, no state change (NFR-7, FR-14).
-- **Secrets:** `.env` only, never committed. App must fail fast on empty/`CHANGE_ME` secrets (`.env.example:8`). Never log secrets or card PANs.
-- **Idempotency scope:** `(actorId, endpoint, key)`, TTL 24 h; same payload replays original result; different payload or in-flight duplicate → `409 Conflict`; missing key → validation error (FR-10).
+- **Secrets:** `.env` only, never committed. App fails fast on empty/`CHANGE_ME` secrets (`src/config/env.validation.ts`). Never log secrets or card PANs.
+- **Idempotency scope:** `(actorId, endpoint, key)`, TTL 24 h; same payload replays original result (including cached 4xx rejections; only 5xx/timeouts release the key); different payload or in-flight duplicate → `409 Conflict`; missing key → `400 IDEMPOTENCY_KEY_REQUIRED` (FR-10, FR-4).
 
 ### 4.2 Payment State Machine (authoritative)
 
@@ -352,7 +354,8 @@ stateDiagram-v2
 ### 4.4 Wallet & Ledger Rules
 
 - `wallets` has **no** mutable balance columns. Available/held balances are derived by summing `ledger_entries` per `bucket` (`docs/design/er-database.puml:244-249`).
-- Every balance change writes a `LedgerEntry`; corrections are new reversing entries referencing the original, never updates/deletes.
+- Every balance change writes a `LedgerEntry` with `ledger_entries.idempotency_key` (unique `(idempotency_key, wallet_id, bucket)`). `LedgerService` owns the mandatory money audit row per posted wallet in the same `SERIALIZABLE` transaction (`audit_logs.reference_code` indexed `(reference_code, created_at)` and `audit_logs.trigger_source`). Corrections are new reversing entries referencing the original (`reversal_of_entry_id` backlogged to the refund/payments issue), never updates/deletes.
+- Wallet history (`GET /wallets/me/history`) is newest-first (`created_at DESC, id DESC`); auditor search (`GET /audit-logs`) is chronological ascending (`created_at ASC, id ASC`) by default with optional `order=desc`.
 - Hold writes available-debit + held-credit; release writes held-debit + available-credit; capture finalizes held as spent; commission credits the agent wallet.
 - `LedgerEntryType`: `TOP_UP`, `HOLD`, `RELEASE`, `CAPTURE`, `COMMISSION`; `BalanceBucket`: `AVAILABLE`, `HELD`.
 - Exact decimals: `0.10 + 0.20 = 0.30`; DB `DECIMAL(19,2)`; application decimal type; `HALF_UP`.
@@ -424,7 +427,7 @@ Redis (AOF, `noeviction`) may transport jobs, but the app must rebuild pending w
 
 ### 5.2 Testing Requirements
 
-- Jest config: `rootDir: src`, `testRegex: .*\.spec\.ts$`; colocate `*.spec.ts` next to code (`package.json:35-52`).
+- Jest config: `jest.config.js` (`roots: ['<rootDir>/test/unit']`, `testMatch: ['**/*.spec.ts']`, `@app/*` mapped to `src/*`); unit specs live under `test/unit/`. Integration and e2e suites remain deferred with the Docker/CI issue.
 - NFR-6: >=70% line coverage on domain logic; one automated test per hard case; TDD evidence for >=3 features.
 - **8 hard cases that must exist:** duplicate payment request; 12 s biller response → `Unknown`; AquaCo refusal → `Failed` + refund + SMS; two concurrent payments with one affordable; SMS provider down at completion; duplicate TopUpNet callback; settlement file disagreeing with a `Failed` payment; adding a biller without touching other modules.
 - Add integration/contract tests for: HMAC valid/invalid/replayed callbacks; RBAC; restart mid-timer; ledger update/delete rejection; decimal arithmetic; reconciliation mismatch.
@@ -433,9 +436,9 @@ Redis (AOF, `noeviction`) may transport jobs, but the app must rebuild pending w
 ### 5.3 Configuration & Secrets
 
 - Copy `.env.example` → `.env`; `CHANGE_ME` values are placeholders and must be replaced. Never commit `.env`.
-- Required secrets: `DB_PASSWORD`, `JWT_SECRET`, `BILLER_CALLBACK_HMAC_SECRET`; biller/provider URLs and keys; `BACKUP_DIR`.
-- Compose injects `TZ`, `DB_HOST`, `DB_PORT`, `REDIS_HOST`, `REDIS_PORT` (`docker-compose.yaml:11-16`). App reads `PORT`.
-- Startup must fail fast on missing/placeholder secrets (documented in `.env.example`; **not implemented**).
+- Required secrets: `DB_PASSWORD`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `BILLER_CALLBACK_HMAC_SECRET`; biller/provider URLs and keys; `BACKUP_DIR`.
+- Compose injects `TZ`, `DB_HOST`, `DB_PORT`, `REDIS_HOST`, `REDIS_PORT` (`docker-compose.yaml:11-16`). `main.ts` reads `config.port` from `API_PORT` (default 3000).
+- Startup fails fast on missing/placeholder secrets (`src/config/env.validation.ts`).
 - Runtime config lives in `system_configurations` and is admin-editable; core rules remain static.
 
 ### 5.4 Git / CI Discipline
@@ -521,4 +524,5 @@ Append a new row for every architectural/dependency/API/schema/directory/workflo
 
 | Date (UTC) | Agent / Author | Change | Files |
 |---|---|---|---|
+| 2026-12-13 | Antigravity (Issue 2 implementation) | Implemented Issue 2 (accounts, wallets, immutable ledger, audit, auth, idempotency, config, database + 3 migrations, 11 unit specs / 59 cases). Updated schema target to 20 tables (`otp_challenges`, `auth_credentials`, `refresh_tokens`, `audit_logs.reference_code`, `audit_logs.trigger_source`, `ledger_entries.idempotency_key`, composite `idempotency_keys` UK), split `JWT_ACCESS_SECRET`/`JWT_REFRESH_SECRET`, `API_PORT` in `main.ts`, ledger-owned audit, cached-4xx idempotency, and `reversal_of_entry_id` backlog note. | `AGENT.md`, `docs/design/er-database.puml`, `.env.example`, `package.json`, `tsconfig*.json`, `jest.config.js`, `src/**`, `test/**` |
 | 2026-12-11 | OpenCode (initial analysis) | Created `AGENT.md`; documented target architecture from 9 PlantUML diagrams + requirements, mapped current NestJS skeleton, recorded 12 diagram↔code discrepancies, invariants, workflows, conventions, and guardrails. No application source modified. | `AGENT.md` |
