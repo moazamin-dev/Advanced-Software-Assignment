@@ -1,6 +1,15 @@
-# Production override (Docker Compose >= 2.24 for !override / !reset).
+﻿# Production override (Docker Compose >= 2.24 for !override / !reset).
 #   docker compose -f docker-compose.yaml -f docker-compose.prod.yaml up -d
 name: paylink
+
+x-mock-biller-prod: &mock-biller-prod
+  restart: unless-stopped
+  ports: !reset []
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
 
 services:
   api:
@@ -42,6 +51,18 @@ services:
     command: >-
       redis-server --appendonly yes
       --maxmemory 256mb --maxmemory-policy noeviction
+
+  mock-electroco:
+    <<: *mock-biller-prod
+
+  mock-aquaco:
+    <<: *mock-biller-prod
+
+  mock-topupnet:
+    <<: *mock-biller-prod
+
+  mock-netco:
+    <<: *mock-biller-prod
 
   # Scheduled logical dumps with rotation (RPO up to 24h).
   # Still required for a payments ledger:

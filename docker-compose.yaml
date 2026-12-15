@@ -1,12 +1,4 @@
-# =============================================================================
-# PayLink Backend - local development stack (requires Docker Compose >= 2.24)
-#   docker compose up --build
-#   docker compose run --rm migrate        # apply DB migrations
-#   pgAdmin (optional, dev only): docker-compose.tools.yaml (kept out of this file so its
-#   required variables are never interpolated on servers)
-# Production: see docker-compose.prod.yaml / docker-compose.deploy.yaml
-# =============================================================================
-name: paylink
+﻿name: paylink
 
 x-app-env: &app-env
   TZ: Africa/Cairo
@@ -14,6 +6,21 @@ x-app-env: &app-env
   DB_PORT: 5432
   REDIS_HOST: redis
   REDIS_PORT: 6379
+
+x-mock-biller: &mock-biller
+  image: node:22.23.5-alpine3.23
+  working_dir: /srv
+  command: ["node", "server.js"]
+  volumes:
+    - ./docker/mocks/billers/server.js:/srv/server.js:ro
+  restart: unless-stopped
+  networks: [paylink-net]
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+    start_period: 3s
 
 services:
   api:
@@ -26,6 +33,10 @@ services:
       <<: *app-env
       NODE_ENV: development
       PORT: 3000
+      ELECTROCO_BASE_URL: http://mock-electroco:8080
+      AQUACO_WSDL_URL: http://mock-aquaco:8080/wsdl
+      TOPUPNET_BASE_URL: http://mock-topupnet:8080
+      NETCO_BASE_URL: http://mock-netco:8080
     ports:
       - "${API_PORT:-3000}:3000"
       # Node inspector == remote code execution if exposed: localhost only
@@ -44,11 +55,18 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      mock-electroco:
+        condition: service_healthy
+      mock-aquaco:
+        condition: service_healthy
+      mock-topupnet:
+        condition: service_healthy
+      mock-netco:
+        condition: service_healthy
     networks: [paylink-net]
 
   # One-shot migration runner. Same image as the API, never started by `up`.
-  # Command assumes a package.json script "migration:run:prod" that runs the
-  # compiled migrations (e.g. typeorm migration:run -d dist/data-source.js).
+  # Command runs the real migration command when a data source exists.
   migrate:
     build:
       context: .
@@ -98,6 +116,42 @@ services:
       timeout: 3s
       retries: 10
     networks: [paylink-net]
+
+  mock-electroco:
+    <<: *mock-biller
+    container_name: paylink-mock-electroco
+    environment:
+      BILLER_NAME: electroco
+      PORT: 8080
+    ports:
+      - "127.0.0.1:${MOCK_ELECTROCO_PORT:-18081}:8080"
+
+  mock-aquaco:
+    <<: *mock-biller
+    container_name: paylink-mock-aquaco
+    environment:
+      BILLER_NAME: aquaco
+      PORT: 8080
+    ports:
+      - "127.0.0.1:${MOCK_AQUACO_PORT:-18082}:8080"
+
+  mock-topupnet:
+    <<: *mock-biller
+    container_name: paylink-mock-topupnet
+    environment:
+      BILLER_NAME: topupnet
+      PORT: 8080
+    ports:
+      - "127.0.0.1:${MOCK_TOPUPNET_PORT:-18083}:8080"
+
+  mock-netco:
+    <<: *mock-biller
+    container_name: paylink-mock-netco
+    environment:
+      BILLER_NAME: netco
+      PORT: 8080
+    ports:
+      - "127.0.0.1:${MOCK_NETCO_PORT:-18084}:8080"
 
 volumes:
   postgres_data:
