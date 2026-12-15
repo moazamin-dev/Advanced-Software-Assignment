@@ -47,8 +47,8 @@ services:
     networks: [paylink-net]
 
   # One-shot migration runner. Same image as the API, never started by `up`.
-  # Command assumes a package.json script "migration:run:prod" that runs the
-  # compiled migrations (e.g. typeorm migration:run -d dist/data-source.js).
+  # Runs the compiled migrations via `migration:run:prod`
+  # (typeorm migration:run -d dist/database/data-source.js).
   migrate:
     build:
       context: .

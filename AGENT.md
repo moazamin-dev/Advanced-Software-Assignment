@@ -6,7 +6,7 @@
 >
 > This applies to **you and every future agent**. Do not leave `AGENT.md` out of sync with the codebase. If a change makes a statement in this file false, fix it in the same task. Architectural change without an `AGENT.md` update is an incomplete task.
 
-**Repository state as of 2026-12-11:** Phase 1 design + DevOps skeleton. The diagrams and requirements describe the **target** PayLink system; the runtime code currently implements only `GET /` and `GET /health`. Treat all unimplemented behavior below as **specification, not shipped functionality**. See [§2.6 Discrepancies](#26-diagram--code-discrepancies-must-reconcile).
+**Repository state as of 2026-12-15:** Phase 1 DevOps skeleton + Issue #27 billing slice (FR-7/FR-8/FR-16). The diagrams and requirements describe the **target** PayLink system; the runtime now implements `GET /`, `GET /health`, `GET /billers`, and `POST /quotes`, with TypeORM/PostgreSQL persistence and stub biller adapters. Auth/RBAC/audit, payments/wallet/ledger, notifications, fraud, and reconciliation are still **specification, not shipped functionality**. See [§2.6 Discrepancies](#26-diagram--code-discrepancies-must-reconcile).
 
 **Source-of-truth precedence:** `docs/requirements.md` (business rules / acceptance criteria) → `docs/design/*.puml` (target structure) → `src/` (what actually runs today). When claims conflict, follow the higher source for intent, describe actual behavior from `src/`, and log the conflict in §2.6.
 
@@ -50,29 +50,30 @@ PayLink is an Egyptian bill-payment and digital-wallet backend (comparable to Fa
 |---|---|---|
 | Runtime | Node.js >=22, TypeScript 5.6 | `package.json:53-55`, `tsconfig.json` |
 | Framework | NestJS 10 (`@nestjs/common`, `core`, `platform-express`) | `package.json:17-23` |
-| Persistence (target) | PostgreSQL 16 (source of truth) | `docker-compose.yaml:67-84`, `docs/design/er-database.puml` |
+| Persistence | PostgreSQL 16 (source of truth) + TypeORM 0.3 / `pg` 8 | `docker-compose.yaml`, `src/app.module.ts`, `src/database/data-source.ts`, migration `1710000000000` |
+| Config / validation | `@nestjs/config` 3 + Joi 17; fail-fast on empty/`CHANGE_ME` secrets | `src/config/env.validation.ts`, `src/app.module.ts` |
 | Queue layer (target) | Redis 7 (AOF, `noeviction`; **not** source of truth) | `docker-compose.yaml:86-100`, `.env.example:18-21` |
 | Container | Docker + Compose >=2.24, multi-stage Node 22.23.5 Alpine | `Dockerfile`, `docker-compose*.yaml` |
 | Tests | Jest 30 + ts-jest | `package.json:35-52` |
 | Lint | ESLint 8 + `@typescript-eslint` | `.eslintrc.js` |
 | CI/CD | GitHub Actions (CI active; CD parked) | `.github/workflows/ci.yml`, `.github/workflows/cd.yml` |
 
-**Money:** EGP only, `DECIMAL(19,2)` / decimal value object, rounding `HALF_UP`, **never floating point** (`docs/requirements.md` NFR-9; `docs/design/domain-class.puml:445-448`).
+**Money:** EGP only, `DECIMAL(19,2)` / decimal value object, rounding `HALF_UP`, **never floating point** (`docs/requirements.md` NFR-9; `docs/design/domain-class.puml:445-448`). Implemented as `src/common/money/money.ts` (bigint fixed-scale, no external decimal dependency); fee strategies/quotes use it.
 
 ### 1.3 Current Implementation Reality
 
 | Area | State | Evidence |
 |---|---|---|
-| HTTP API | Only `GET /` (greeting) and `GET /health` (`{status:"ok",uptime}`) | `src/app.controller.ts:8-16`, `src/app.service.ts:9-16` |
-| Bootstrap | Nest app listens on `PORT` (default 3000) at `0.0.0.0` | `src/main.ts:5-9` |
-| Modules | Root module only; no feature imports | `src/app.module.ts:5-10` |
-| Database | **No** DB client, ORM, schema, or migrations | `package.json:14-15`; no `src/**/entities` |
+| HTTP API | `GET /`, `GET /health`, plus Issue #27: `GET /billers` (active catalog) and `POST /quotes` (inquiry + 7-day quote) | `src/app.controller.ts`, `src/modules/billing/billing.controller.ts` |
+| Bootstrap | Nest app listens on `PORT` (default 3000) at `0.0.0.0`; global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`) | `src/main.ts` |
+| Modules | `AppModule` imports `ConfigModule` (global, Joi validation), `TypeOrmModule.forRootAsync`, `BillingModule` | `src/app.module.ts` |
+| Database | TypeORM + `pg` wired; real migration creates `accounts` (minimal), `billers`, `biller_input_fields`, `promotions`, `bill_quotes`; `synchronize: false` | `src/database/data-source.ts`, `src/database/migrations/1710000000000-InitBillingSchema.ts`, `src/modules/**/entities/` |
 | Redis/queues | **No** Redis client or queue code; Redis only in Compose | `docker-compose.yaml:86-100` |
-| Biller adapters | **None** | no `src/integrations` |
-| Auth/RBAC/HMAC | **None**; secrets exist only in env template | `.env.example:23-25` |
-| Test suite | 2 Jest assertions on the skeleton | `src/app.controller.spec.ts` |
-| Mock billers | **Not present** in Compose (required by NFR-11 / FR-15) | `docker-compose.yaml` services: api, migrate, postgres, redis |
-| Local state | `node_modules`, `dist`, `.env` absent | workspace check |
+| Biller adapters | `BillerAdapter` interface + factory + deterministic stub adapters for ElectroCo/AquaCo/TopUpNet/NetCo; real protocol clients still TODO | `src/integrations/billers/` |
+| Auth/RBAC/HMAC | **None**; secrets validated at startup but no guards/roles/signature verification. Endpoints open with `TODO(auth)` markers | `.env.example`, `src/config/env.validation.ts`, `src/modules/billing/billing.controller.ts` |
+| Test suite | 9 suites / 39 tests (money, fee strategies, promotions, quotes, domain + DB-backed billing, controller, env validation, skeleton) | `npx jest --runInBand` |
+| Mock billers | Stub adapters in-process; **no mock biller Compose services** yet (NFR-11 / FR-15 still open) | `src/integrations/billers/stub-biller.adapter.ts` |
+| Local state | `node_modules`/`dist` created locally (gitignored); `.env` still absent locally | workspace check |
 
 ---
 
@@ -190,14 +191,14 @@ flowchart TB
 
 | # | Discrepancy | Evidence | Agent guidance |
 |---|---|---|---|
-| D1 | Diagrams describe full domain; code is an empty Nest skeleton | `docs/design/*.puml` vs `src/app.module.ts:5-10` | Treat diagrams as target spec. Do not assume endpoints/tables exist. |
-| D2 | No persistence/queue/HTTP/validation dependencies installed | `package.json:17-34` has only Nest core + rxjs | Before implementing DB/queues/adapters, add deps and update `AGENT.md`. |
-| D3 | No migrations or schema; migration scripts are placeholders | `package.json:14-15`: scripts only `console.log` | Implement real migrations; keep them backward compatible (see `deploy.sh:66-68`). |
-| D4 | ERD defines 15 tables; zero tables exist in code | `docs/design/er-database.puml` | Create schema via migrations; preserve append-only constraints. |
+| D1 | Diagrams describe full domain; runtime is still partial (Issue #27 billing slice added) | `docs/design/*.puml` vs `src/` | Treat diagrams as target spec. Only `GET /billers` + `POST /quotes` from the billing slice are implemented; do not assume payments/admin/etc. exist. |
+| D2 | Persistence/validation deps now installed; **queue deps still absent** | `package.json`: `@nestjs/config`, `@nestjs/typeorm`, `typeorm`, `pg`, `class-validator`, `class-transformer`, `joi`, `dotenv` | Redis/queue client still a future slice; add deps and update `AGENT.md` before implementing jobs. |
+| D3 | Migration scripts now real (compiled TypeORM CLI) | `package.json` `migration:run` / `migration:run:prod`; `src/database/data-source.ts` | Keep migrations backward compatible (expand/contract; see `deploy.sh:66-68`). |
+| D4 | ERD defines 15 tables; 5 implemented (`accounts` minimal + billing tables), no `biller_services` table yet | `src/database/migrations/1710000000000-InitBillingSchema.ts`; `BillingService.toDefinition()` uses seeded service mapping | Remaining 10 tables are still target-only; promote services to a table when admin CRUD lands; preserve append-only constraints. |
 | D5 | NFR-11 requires Compose to start “3 mock billers”; Compose starts only api/migrate/postgres/redis | `docs/requirements.md` NFR-11, `docker-compose.yaml` | Add mock biller services before claiming NFR-11 satisfied. `README.md:3-12` correctly calls the current stack a foundation. |
 | D6 | Biller protocol conflict: use-case says AquaCo **SOAP/XML**, ElectroCo **REST/JSON**; architecture docs say AquaCo **REST/JSON** and ElectroCo **v2 signed/piasters** | `docs/design/use-case.puml:99-102` vs `docs/design/Architectural Styles & Module Responsibilities.puml:49-50`, `docs/design/Architecture Diagram.puml:23,69-70,83-84` | Requirements/stakeholders (§2, `docs/requirements.md`) are authoritative: AquaCo SOAP/XML, ElectroCo v2 signed REST/piasters, TopUpNet async REST, NetCo CSV. Correct diagrams when implementing. |
-| D7 | Startup secret validation is documented but absent | `.env.example:8` (“MUST refuse to start” on `CHANGE_ME`), `src/main.ts` does not validate | Add a config module that fails fast; do not log secret values. |
-| D8 | JWT/HMAC secrets exist in env but no auth/RBAC/HMAC implementation | `.env.example:23-25`; `src/` has none | Implement guards, role decorators, and signature verification before exposing protected routes. |
+| D7 | Startup secret validation now implemented via `ConfigModule` + Joi (missing/`CHANGE_ME` secrets fail fast); auth/HMAC still absent | `.env.example:8`, `src/config/env.validation.ts`, `src/app.module.ts` | Do not log secret values. Guard/HMAC work is tracked in D8. |
+| D8 | JWT/HMAC secrets exist in env but no auth/RBAC/HMAC implementation; Issue #27 endpoints are intentionally open with `TODO(auth)` | `.env.example`; `src/modules/billing/billing.controller.ts`; `src/modules/billing/dto/create-quote.dto.ts` (`customerId` TODO) | Implement guards, role decorators, and signature verification before exposing protected/admin routes; do not step on auth/accounts slice. |
 | D9 | CI does not test the 8 hard cases, coverage threshold, load, or reconciliation | `.github/workflows/ci.yml:43-90` (lint/build/unit/compose smoke only); Trivy runs only in parked CD | Add the required tests to CI when code exists; update this row. |
 | D10 | Local Node is v24; container/engine target Node 22 | workspace `node --version` vs `Dockerfile:10`, `package.json:53-55` | Use Node 22 for parity or update both deliberately. |
 | D11 | `docs/design` and `stitch/stitch` contain duplicate diagram copies; an extra `Architecture Diagram.puml` exists only in repo docs | file listing | Treat `docs/design/` as canonical; avoid editing both copies silently. |
@@ -211,12 +212,22 @@ flowchart TB
 
 ```text
 .
-├── src/                              # ONLY runtime code (skeleton)
-│   ├── main.ts                       # bootstrap; PORT env; listens 0.0.0.0
-│   ├── app.module.ts                 # root module; empty imports
+├── src/                              # runtime code
+│   ├── main.ts                       # bootstrap; global ValidationPipe; PORT env; 0.0.0.0
+│   ├── app.module.ts                 # ConfigModule + TypeOrmModule + BillingModule
 │   ├── app.controller.ts             # GET / and GET /health
 │   ├── app.service.ts                # greeting + HealthResponse
-│   └── app.controller.spec.ts        # 2 Jest smoke assertions
+│   ├── app.controller.spec.ts        # skeleton smoke tests
+│   ├── config/                       # env.validation.ts (Joi fail-fast), app.config.ts
+│   ├── common/money/                 # Money value object + spec
+│   ├── database/
+│   │   ├── data-source.ts            # TypeORM CLI data source (compiled migration runner)
+│   │   └── migrations/               # 1710000000000-InitBillingSchema.ts
+│   ├── integrations/billers/         # BillerAdapter interface, factory, stub adapters
+│   └── modules/
+│       ├── accounts/entities/        # minimal AccountEntity for FK integrity
+│       └── billing/                  # entity/DTO/controller/service/module + specs
+│           ├── fees/ promotions/ quotes/ billers/   # domain rules + specs
 ├── docs/
 │   ├── requirements.md               # canonical 28 FRs (FR-27 deferred), 12 NFRs, decisions
 │   ├── design/*.puml                 # 9 PlantUML sources (see §2.1)
@@ -239,9 +250,9 @@ flowchart TB
 └── AGENT.md                          # this file
 ```
 
-### 3.2 Target Module Map (not yet implemented)
+### 3.2 Module Map (partially implemented)
 
-Use NestJS module-per-bounded-context. Suggested layout (create only when implementing; update this file then):
+Use NestJS module-per-bounded-context. `config/`, `common/money/`, `integrations/billers/`, `modules/accounts/entities/`, and `modules/billing/` (Issue #27) now exist; the remaining contexts below are still target-only.
 
 ```text
 src/
@@ -336,6 +347,8 @@ stateDiagram-v2
 
 ### 4.3 Pay-a-Bill End-to-End (target)
 
+**Issue #27 slice shipped:** `GET /billers` (FR-7) and `POST /quotes` (FR-8: inquiry → amount/fee/total + 7-day locked quote; FR-16 fee and Cairo promotion rules). `POST /payments` and all wallet/ledger steps below remain target-only.
+
 1. Client sends `POST /payments` with `quoteId`, `idempotencyKey`, payer/customer IDs.
 2. **Idempotency gate:** replay cached response (`200`/rejected) or `409` on payload mismatch/in-flight.
 3. Re-evaluate fee at payment time (promotions inclusive in `Africa/Cairo`); expired quote (>7 days) or changed total → require new inquiry/re-confirmation, no payment created.
@@ -372,6 +385,8 @@ stateDiagram-v2
 - Fee is re-evaluated at **payment time**, not locked from quote time.
 - On failure/refund, full principal + fee is returned; no fee is earned.
 - Runtime-editable: fees, promotions, payment/top-up limits. **Not** editable: 40% commission, velocity rule, 10 s timeout, retry schedules.
+
+**Issue #27 implementation status (2026-12-15):** fee strategies, 5.00–10,000.00 single-payment range, 7-day quote expiry, inclusive `Africa/Cairo` promotion evaluation (via `Intl` with `TZ=Africa/Cairo` in containers), promotion overlap guard, and payment-time fee-change detection are implemented in `src/modules/billing/` + `src/common/money/money.ts`. `BillingService.evaluateFeeAtPaymentTime()` is a pure evaluation hook only — no payment/wallet/ledger side effects. Admin CRUD/RBAC/audit for fees/promotions is still deferred (see D8 and §4.1).
 
 ### 4.6 Fraud & Limits
 
@@ -454,13 +469,15 @@ Redis (AOF, `noeviction`) may transport jobs, but the app must rebuild pending w
 npm ci
 npm run lint
 npm run build
-npm test                 # Jest
+npm test                 # Jest (9 suites / 39 tests as of 2026-12-15)
 npm run test:cov         # coverage -> ./coverage
+cp .env.example .env     # set DB_PASSWORD/JWT_SECRET/BILLER_CALLBACK_HMAC_SECRET
+npm run migration:run    # builds, then TypeORM CLI applies compiled migrations
 npm run start:dev        # Nest watch, PORT default 3000
 npm run start:prod       # node dist/main.js (after build)
 ```
 
-Health check: `GET http://localhost:3000/health` → `{"status":"ok","uptime":...}`.
+Startup fails fast if a required secret is missing or still `CHANGE_ME` (`src/config/env.validation.ts`). Health check: `GET http://localhost:3000/health` → `{"status":"ok","uptime":...}`. Issue #27 endpoints: `GET http://localhost:3000/billers`, `POST http://localhost:3000/quotes` (JSON body: `billerCode`, `subscriberIdentifier`, optional `serviceCode`, `requestedAmount`, `customerId` — `customerId` is a TODO(auth) workaround for the FK).
 
 ### 6.2 Docker Compose (recommended clean-clone path)
 
@@ -473,7 +490,7 @@ docker compose down -v   # stop + remove volumes
 
 Services: `api` (dev target, bind-mounted source, inspector `127.0.0.1:9229`), `migrate` (profile `migrate`, one-shot), `postgres` 16.16, `redis` 7.4. Optional pgAdmin: `docker compose -f docker-compose.yaml -f docker-compose.tools.yaml up -d pgadmin`.
 
-Migrations (when implemented): `docker compose run --rm migrate`.
+Migrations: `docker compose run --rm migrate` runs `migration:run:prod` (compiled data source; creates the 5 tables + seed billers/placeholder account).
 
 ### 6.3 Production / Server
 
@@ -522,3 +539,4 @@ Append a new row for every architectural/dependency/API/schema/directory/workflo
 | Date (UTC) | Agent / Author | Change | Files |
 |---|---|---|---|
 | 2026-12-11 | OpenCode (initial analysis) | Created `AGENT.md`; documented target architecture from 9 PlantUML diagrams + requirements, mapped current NestJS skeleton, recorded 12 diagram↔code discrepancies, invariants, workflows, conventions, and guardrails. No application source modified. | `AGENT.md` |
+| 2026-12-15 | OpenCode (Issue #27) | Implemented FR-7/FR-8/FR-16 billing slice: `Money` value object, fee strategies, Cairo promotions, 7-day quotes, biller catalog, stub `BillerAdapter`s, `GET /billers` + `POST /quotes`. Added TypeORM/`pg`/`@nestjs/config`/Joi/validation deps, real schema migration (`accounts` minimal + billing tables), fail-fast secret validation, global `ValidationPipe`, and updated migration scripts. Auth/RBAC/audit, payment orchestration, Redis/queues, and mock-biller Compose services remain deferred. | `src/common/money/`, `src/config/`, `src/database/`, `src/integrations/billers/`, `src/modules/{accounts,billing}/`, `src/app.module.ts`, `src/main.ts`, `package.json`, `package-lock.json`, `.env.example`, `docker-compose.yaml`, `AGENT.md` |
