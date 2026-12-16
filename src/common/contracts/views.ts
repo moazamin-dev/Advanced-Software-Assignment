@@ -1,7 +1,11 @@
-import { Money } from '../money/money';
+﻿import { Money } from '../money/money';
 import {
   AccountStatus,
   ActorType,
+  BillerServiceKind,
+  BillerType,
+  FeeStrategyType,
+  InputFieldDataType,
   LedgerBucket,
   LedgerEntryType,
   Role,
@@ -91,4 +95,117 @@ export interface AuthenticatedActor {
   role: Role;
   tokenId: string;
   tokenVersion: number;
+}
+
+export interface BillerInputFieldView {
+  id: Id;
+  serviceId: Id;
+  name: string;
+  label: string;
+  dataType: InputFieldDataType;
+  required: boolean;
+  validationRegex: string | null;
+  displayOrder: number;
+}
+
+export interface BillerServiceView {
+  id: Id;
+  billerId: Id;
+  code: string;
+  name: string;
+  serviceKind: BillerServiceKind;
+  isActive: boolean;
+  inputFields: BillerInputFieldView[];
+}
+
+export interface BillerView {
+  id: Id;
+  code: string;
+  name: string;
+  billerType: BillerType;
+  feeStrategyType: FeeStrategyType;
+  feeConfig: Record<string, unknown> | null;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  services: BillerServiceView[];
+}
+
+export interface CatalogBillerView {
+  code: string;
+  name: string;
+  billerType: BillerType;
+  services: Array<{
+    code: string;
+    name: string;
+    serviceKind: BillerServiceKind;
+    inputFields: Array<{
+      name: string;
+      label: string;
+      dataType: InputFieldDataType;
+      required: boolean;
+      validationRegex: string | null;
+      displayOrder: number;
+    }>;
+  }>;
+}
+
+export interface ActiveBillerView {
+  id: Id;
+  code: string;
+  name: string;
+  billerType: BillerType;
+  feeStrategyType: FeeStrategyType;
+  feeConfig: Record<string, unknown> | null;
+  isActive: boolean;
+}
+
+export interface PromotionView {
+  id: Id;
+  billerId: Id;
+  billerCode?: string;
+  startDate: string;
+  endDate: string;
+  isActive: boolean;
+  createdBy: Id;
+  createdAt: Date;
+}
+
+export interface RuntimeConfigEntryView {
+  key: string;
+  value: string;
+  isRuntimeEditable: boolean;
+  updatedBy: Id | null;
+  updatedAt: Date;
+}
+
+export interface SupportPaymentHistoryView {
+  payment: Record<string, unknown>;
+  transitions: Array<Record<string, unknown>>;
+  ledgerEntries: LedgerEntryView[];
+  callbacks: Array<Record<string, unknown>>;
+  requeryAttempts: Array<Record<string, unknown>>;
+  notifications: Array<Record<string, unknown>>;
+  settlementReferences: Array<Record<string, unknown>>;
+}
+
+export interface DailyTotalsBillerRow {
+  billerId: Id | null;
+  billerCode: string;
+  billerName: string;
+  completedCount: number;
+  completedPrincipal: string;
+  grossFees: string;
+  commissionsPaid: string;
+  netFees: string;
+  failedCount: number;
+  rejectedCount: number;
+  unknownCount: number;
+}
+
+export interface DailyTotalsReportView {
+  date: string;
+  timezone: 'Africa/Cairo';
+  billers: DailyTotalsBillerRow[];
+  totals: Omit<DailyTotalsBillerRow, 'billerId' | 'billerCode' | 'billerName'>;
 }

@@ -1,4 +1,4 @@
-export enum Role {
+﻿export enum Role {
   CUSTOMER = 'CUSTOMER',
   AGENT = 'AGENT',
   ADMIN = 'ADMIN',
@@ -41,6 +41,32 @@ export enum ActorType {
   SYSTEM = 'SYSTEM',
 }
 
+export enum BillerType {
+  LIVE = 'LIVE',
+  BATCH = 'BATCH',
+}
+
+export enum FeeStrategyType {
+  FIXED = 'FIXED',
+  PERCENT_MIN = 'PERCENT_MIN',
+  TIERED = 'TIERED',
+}
+
+export enum BillerServiceKind {
+  ELECTRICITY = 'ELECTRICITY',
+  WATER = 'WATER',
+  MOBILE_TOPUP = 'MOBILE_TOPUP',
+  INTERNET = 'INTERNET',
+}
+
+export enum InputFieldDataType {
+  TEXT = 'TEXT',
+  NUMBER = 'NUMBER',
+  PHONE_EG = 'PHONE_EG',
+  METER_NUMBER = 'METER_NUMBER',
+  ACCOUNT_NUMBER = 'ACCOUNT_NUMBER',
+}
+
 export const AuditAction = {
   accountRegistered: 'account.registered',
   accountVerified: 'account.verified',
@@ -55,4 +81,17 @@ export const AuditAction = {
   ledgerRelease: 'ledger.release',
   ledgerCapture: 'ledger.capture',
   ledgerCommission: 'ledger.commission',
+  billerCreated: 'biller.created',
+  billerUpdated: 'biller.updated',
+  billerDisabled: 'biller.disabled',
+  billerServiceCreated: 'biller_service.created',
+  billerServiceUpdated: 'biller_service.updated',
+  billerServiceDisabled: 'biller_service.disabled',
+  billerFieldsReplaced: 'biller_input_fields.replaced',
+  promotionCreated: 'promotion.created',
+  promotionUpdated: 'promotion.updated',
+  promotionDisabled: 'promotion.disabled',
+  configUpdated: 'config.updated',
+  configUpdateDenied: 'config.update_denied',
+  supportPaymentViewed: 'support.payment_viewed',
 } as const;

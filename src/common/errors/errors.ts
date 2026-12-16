@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus } from '@nestjs/common';
+﻿import { HttpException, HttpStatus } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
 
 export enum ErrorCode {
@@ -35,6 +35,17 @@ export enum ErrorCode {
   IDEMPOTENCY_KEY_REQUIRED = 'IDEMPOTENCY_KEY_REQUIRED',
   IDEMPOTENCY_KEY_MISMATCH = 'IDEMPOTENCY_KEY_MISMATCH',
   IDEMPOTENCY_IN_FLIGHT = 'IDEMPOTENCY_IN_FLIGHT',
+  BILLER_NOT_FOUND = 'BILLER_NOT_FOUND',
+  BILLER_SERVICE_NOT_FOUND = 'BILLER_SERVICE_NOT_FOUND',
+  BILLER_INACTIVE = 'BILLER_INACTIVE',
+  PROMOTION_NOT_FOUND = 'PROMOTION_NOT_FOUND',
+  PROMOTION_OVERLAP = 'PROMOTION_OVERLAP',
+  INVALID_PROMOTION_WINDOW = 'INVALID_PROMOTION_WINDOW',
+  CONFIG_KEY_NOT_FOUND = 'CONFIG_KEY_NOT_FOUND',
+  CONFIG_NOT_EDITABLE = 'CONFIG_NOT_EDITABLE',
+  INVALID_CONFIG_VALUE = 'INVALID_CONFIG_VALUE',
+  PAYMENT_REFERENCE_NOT_FOUND = 'PAYMENT_REFERENCE_NOT_FOUND',
+  PAYMENT_REFERENCE_AMBIGUOUS = 'PAYMENT_REFERENCE_AMBIGUOUS',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
 }
 
@@ -264,6 +275,71 @@ export class IdempotencyInFlightError extends DomainError {
     super(ErrorCode.IDEMPOTENCY_IN_FLIGHT, message, HttpStatus.CONFLICT);
   }
 }
+export class BillerNotFoundError extends DomainError {
+  constructor(message = 'Biller not found') {
+    super(ErrorCode.BILLER_NOT_FOUND, message, HttpStatus.NOT_FOUND);
+  }
+}
+
+export class BillerServiceNotFoundError extends DomainError {
+  constructor(message = 'Biller service not found') {
+    super(ErrorCode.BILLER_SERVICE_NOT_FOUND, message, HttpStatus.NOT_FOUND);
+  }
+}
+
+export class BillerInactiveError extends DomainError {
+  constructor(message = 'Biller is disabled') {
+    super(ErrorCode.BILLER_INACTIVE, message, HttpStatus.CONFLICT);
+  }
+}
+
+export class PromotionNotFoundError extends DomainError {
+  constructor(message = 'Promotion not found') {
+    super(ErrorCode.PROMOTION_NOT_FOUND, message, HttpStatus.NOT_FOUND);
+  }
+}
+
+export class PromotionOverlapError extends DomainError {
+  constructor(message = 'Promotion dates overlap an existing active promotion for this biller') {
+    super(ErrorCode.PROMOTION_OVERLAP, message, HttpStatus.CONFLICT);
+  }
+}
+
+export class InvalidPromotionWindowError extends DomainError {
+  constructor(message = 'Promotion start date must be on or before end date') {
+    super(ErrorCode.INVALID_PROMOTION_WINDOW, message, HttpStatus.BAD_REQUEST);
+  }
+}
+
+export class ConfigKeyNotFoundError extends DomainError {
+  constructor(key: string) {
+    super(ErrorCode.CONFIG_KEY_NOT_FOUND, `Configuration key not found: ${key}`, HttpStatus.NOT_FOUND);
+  }
+}
+
+export class ConfigNotEditableError extends DomainError {
+  constructor(key: string) {
+    super(ErrorCode.CONFIG_NOT_EDITABLE, `Configuration key is not runtime-editable: ${key}`, HttpStatus.FORBIDDEN, { key });
+  }
+}
+
+export class InvalidConfigValueError extends DomainError {
+  constructor(message: string, details?: unknown) {
+    super(ErrorCode.INVALID_CONFIG_VALUE, message, HttpStatus.BAD_REQUEST, details);
+  }
+}
+
+export class PaymentReferenceNotFoundError extends DomainError {
+  constructor(message = 'Payment reference not found') {
+    super(ErrorCode.PAYMENT_REFERENCE_NOT_FOUND, message, HttpStatus.NOT_FOUND);
+  }
+}
+
+export class PaymentReferenceAmbiguousError extends DomainError {
+  constructor(message = 'Payment reference is ambiguous') {
+    super(ErrorCode.PAYMENT_REFERENCE_AMBIGUOUS, message, HttpStatus.CONFLICT);
+  }
+}
 
 export interface ErrorResponseBody {
   statusCode: number;
@@ -354,3 +430,7 @@ function statusToErrorCode(status: number): ErrorCode {
       return ErrorCode.INTERNAL_ERROR;
   }
 }
+
+
+
+

@@ -1,4 +1,4 @@
-import { ExecutionContext } from '@nestjs/common';
+﻿import { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Role } from '@app/common/contracts/enums';
@@ -160,15 +160,17 @@ describe('Auth security, OTP, tokens, and guards', () => {
     const rolesReflector = {
       getAllAndOverride: jest.fn((key: string) => (key === ROLES_KEY ? [Role.ADMIN] : undefined)),
     } as unknown as Reflector;
-    const rolesGuard = new RolesGuard(rolesReflector);
+    const rolesGuard = new RolesGuard(rolesReflector, { record: jest.fn().mockResolvedValue(undefined) } as any);
     const ctx = {
       getHandler: () => ({}),
       getClass: () => ({}),
       switchToHttp: () => ({
-        getRequest: () => ({ user: { accountId: '1', role: Role.CUSTOMER } }),
+        getRequest: () => ({ user: { accountId: '1', role: Role.CUSTOMER }, method: 'GET', originalUrl: '/admin/test' }),
       }),
     } as unknown as ExecutionContext;
 
-    expect(() => rolesGuard.canActivate(ctx)).toThrow(/Insufficient role/);
+    await expect(rolesGuard.canActivate(ctx)).rejects.toThrow(/Insufficient role/);
   });
 });
+
+

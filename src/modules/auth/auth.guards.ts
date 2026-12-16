@@ -1,8 +1,8 @@
-import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
+﻿import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { Role } from '../../common/contracts/enums';
-import type { AccountQueryPort } from '../../common/contracts/ports';
-import { ACCOUNT_QUERY_PORT } from '../../common/contracts/tokens';
+import { AuditAction, Role } from '../../common/contracts/enums';
+import type { AccountQueryPort, DeniedAccessAuditor } from '../../common/contracts/ports';
+import { ACCOUNT_QUERY_PORT, DENIED_ACCESS_AUDITOR } from '../../common/contracts/tokens';
 import type { AuthenticatedActor } from '../../common/contracts/views';
 import { ForbiddenError, UnauthenticatedError } from '../../common/errors/errors';
 import { IS_PUBLIC_KEY, ROLES_KEY } from '../../common/security/security';
@@ -11,6 +11,9 @@ import { TokenService } from './token.service';
 interface RequestWithActor {
   user?: AuthenticatedActor;
   header(name: string): string | undefined;
+  method?: string;
+  originalUrl?: string;
+  url?: string;
 }
 
 @Injectable()
@@ -61,9 +64,13 @@ export class JwtAuthGuard implements CanActivate {
 
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    @Inject(DENIED_ACCESS_AUDITOR)
+    private readonly deniedAudit: DeniedAccessAuditor,
+  ) {}
 
-  canActivate(ctx: ExecutionContext): boolean {
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const requiredRoles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, [
       ctx.getHandler(),
       ctx.getClass(),
@@ -75,6 +82,16 @@ export class RolesGuard implements CanActivate {
     const request = ctx.switchToHttp().getRequest<RequestWithActor>();
     const actor = request.user;
     if (!actor || !requiredRoles.includes(actor.role)) {
+      if (actor) {
+        await this.deniedAudit.record({
+          actor: { id: actor.accountId, type: actor.role as any },
+          action: AuditAction.accessDenied,
+          targetTable: 'http_route',
+          targetId: request.originalUrl ?? request.url ?? 'unknown',
+          reason: 'insufficient_role',
+          after: { requiredRoles, method: request.method ?? 'UNKNOWN' },
+        });
+      }
       throw new ForbiddenError('Insufficient role permissions');
     }
     return true;

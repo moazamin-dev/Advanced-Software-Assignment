@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+﻿import { Inject, Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import {
   AccountStatus,
@@ -198,6 +198,13 @@ export class AccountsService implements AccountQueryPort, AccountStatusPort {
       if (!account) {
         throw new AccountNotFoundError();
       }
+      if (
+        account.status === status &&
+        (account.blockReason ?? null) === (reason ?? null) &&
+        ((account.blockedUntil?.getTime() ?? null) === (until?.getTime() ?? null))
+      ) {
+        return account;
+      }
       const updated = await this.accounts.updateStatus(
         accountId,
         status,
@@ -228,12 +235,16 @@ export class AccountsService implements AccountQueryPort, AccountStatusPort {
   async unblock(
     actor: AuthenticatedActor,
     accountId: Id,
+    reason?: string,
     manager?: EntityManager,
   ): Promise<AccountView> {
     const execute = async (m: EntityManager): Promise<AccountView> => {
       const account = await this.accounts.findById(accountId, m);
       if (!account) {
         throw new AccountNotFoundError();
+      }
+      if (account.status === AccountStatus.ACTIVE) {
+        return account;
       }
       const updated = await this.accounts.updateStatus(
         accountId,
@@ -247,6 +258,7 @@ export class AccountsService implements AccountQueryPort, AccountStatusPort {
           action: AuditAction.accountUnblocked,
           targetTable: 'accounts',
           targetId: updated.id,
+          reason,
           before: AccountsService.toResponse(account),
           after: AccountsService.toResponse(updated),
         },

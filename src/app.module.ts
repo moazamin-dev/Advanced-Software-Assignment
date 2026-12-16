@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+﻿import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app.controller';
@@ -11,8 +11,11 @@ import { DatabaseModule } from './database/database.module';
 import { AccountsModule } from './modules/accounts/accounts.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { CatalogModule } from './modules/catalog/catalog.module';
 import { IdempotencyModule } from './modules/idempotency/idempotency.module';
 import { LedgerModule } from './modules/ledger/ledger.module';
+import { SupportModule } from './modules/support/support.module';
+import { SystemConfigModule } from './modules/system-config/system-config.module';
 import { WalletsModule } from './modules/wallets/wallets.module';
 
 @Module({
@@ -29,6 +32,9 @@ import { WalletsModule } from './modules/wallets/wallets.module';
     IdempotencyModule,
     WalletsModule,
     AuthModule,
+    CatalogModule,
+    SystemConfigModule,
+    SupportModule,
   ],
   controllers: [AppController],
   providers: [

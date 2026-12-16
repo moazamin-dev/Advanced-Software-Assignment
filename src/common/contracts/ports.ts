@@ -1,14 +1,19 @@
-import type { EntityManager } from 'typeorm';
+﻿import type { EntityManager } from 'typeorm';
 import { Money } from '../money/money';
-import { AccountStatus, VerificationLevel } from './enums';
+import { AccountStatus, BillerServiceKind, VerificationLevel } from './enums';
 import {
   AccountView,
+  ActiveBillerView,
   AuditActor,
   AuditEvent,
   AuthenticatedActor,
   BalanceSnapshot,
+  CatalogBillerView,
   Id,
   LedgerEntryView,
+  PromotionView,
+  RuntimeConfigEntryView,
+  SupportPaymentHistoryView,
 } from './views';
 
 export interface AccountQueryPort {
@@ -29,6 +34,7 @@ export interface AccountStatusPort {
   unblock(
     actor: AuthenticatedActor,
     accountId: Id,
+    reason?: string,
     manager?: EntityManager,
   ): Promise<AccountView>;
 }
@@ -149,4 +155,26 @@ export interface TransactionRunner {
     work: (manager: EntityManager) => Promise<T>,
     options?: { retries?: number },
   ): Promise<T>;
+}
+
+export interface CatalogQueryPort {
+  listActiveCatalog(manager?: EntityManager): Promise<CatalogBillerView[]>;
+  findActiveBillerByCode(code: string, manager?: EntityManager): Promise<ActiveBillerView | null>;
+  isPromotionActive(billerId: Id, at: Date, manager?: EntityManager): Promise<boolean>;
+}
+
+export interface RuntimeConfigPort {
+  getMoney(key: string): Promise<Money>;
+  getLimits(level: VerificationLevel): Promise<AccountLimits>;
+  getSinglePaymentLimits(): Promise<{ min: Money; max: Money }>;
+  getFeeConfig(serviceKind: BillerServiceKind): Promise<Record<string, string>>;
+  listRuntimeEditable(): Promise<RuntimeConfigEntryView[]>;
+}
+
+export interface SupportPaymentReadPort {
+  findByReference(reference: string): Promise<SupportPaymentHistoryView | null>;
+}
+
+export interface PromotionQueryPort {
+  findById(id: Id, manager?: EntityManager): Promise<PromotionView | null>;
 }
