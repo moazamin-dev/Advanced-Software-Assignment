@@ -52,8 +52,10 @@
       "^.+\\.(t|j)s$": "ts-jest"
     },
     "collectCoverageFrom": [
-      "app.controller.ts",
-      "app.service.ts"
+      "**/*.ts",
+      "!**/*.spec.ts",
+      "!main.ts",
+      "!database/migrations/**"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"

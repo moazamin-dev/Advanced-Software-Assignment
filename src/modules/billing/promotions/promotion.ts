@@ -1,4 +1,5 @@
 import { Money } from '../../../common/money/money';
+import { CAIRO_TIMEZONE, cairoBusinessDate } from '../../../common/time/cairo';
 
 export interface PromotionRecord {
   billerCode: string;
@@ -7,25 +8,8 @@ export interface PromotionRecord {
   active: boolean;
 }
 
-export const CAIRO_TIMEZONE = 'Africa/Cairo';
-
-export function cairoDateString(date: Date): string {
-  // en-CA yields YYYY-MM-DD
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: CAIRO_TIMEZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value;
-  const y = get('year');
-  const m = get('month');
-  const d = get('day');
-  if (!y || !m || !d) {
-    throw new Error('Failed to resolve Cairo date');
-  }
-  return `${y}-${m}-${d}`;
-}
+export { CAIRO_TIMEZONE };
+export const cairoDateString = cairoBusinessDate;
 
 export function isPromotionApplicable(
   promotion: PromotionRecord | null | undefined,

@@ -6,7 +6,7 @@
 >
 > This applies to **you and every future agent**. Do not leave `AGENT.md` out of sync with the codebase. If a change makes a statement in this file false, fix it in the same task. Architectural change without an `AGENT.md` update is an incomplete task.
 
-**Repository state as of 2026-12-15:** Phase 1 DevOps skeleton + Issue #27 billing slice (FR-7/FR-8/FR-16). The diagrams and requirements describe the **target** PayLink system; the runtime now implements `GET /`, `GET /health`, `GET /billers`, and `POST /quotes`, with TypeORM/PostgreSQL persistence and stub biller adapters. Auth/RBAC/audit, payments/wallet/ledger, notifications, fraud, and reconciliation are still **specification, not shipped functionality**. See [§2.6 Discrepancies](#26-diagram--code-discrepancies-must-reconcile).
+**Repository state as of 2026-12-15:** Phase 1 DevOps skeleton + Issue #27 billing slice (FR-7/FR-8/FR-16) + Issue #28 Phases A–C (pure domain, payment-side persistence, `POST /payments`, stub pay/status adapters). The runtime HTTP API now implements `GET /`, `GET /health`, `GET /billers`, `POST /quotes`, and `POST /payments`. TypeORM/PostgreSQL persists 13 of the 17 ERD entities, including append-only ledger/audit, ledger-derived wallet balances, composite idempotency, transitions and 1/5/15-minute re-query schedules. Active timers/workers, TopUpNet HMAC webhook, SMS/push providers, settlement reconciliation, admin config and real auth/RBAC remain **deferred/specification only**. See [§2.6 Discrepancies](#26-diagram--code-discrepancies-must-reconcile).
 
 **Source-of-truth precedence:** `docs/requirements.md` (business rules / acceptance criteria) → `docs/design/*.puml` (target structure) → `src/` (what actually runs today). When claims conflict, follow the higher source for intent, describe actual behavior from `src/`, and log the conflict in §2.6.
 
@@ -64,14 +64,15 @@ PayLink is an Egyptian bill-payment and digital-wallet backend (comparable to Fa
 
 | Area | State | Evidence |
 |---|---|---|
-| HTTP API | `GET /`, `GET /health`, plus Issue #27: `GET /billers` (active catalog) and `POST /quotes` (inquiry + 7-day quote) | `src/app.controller.ts`, `src/modules/billing/billing.controller.ts` |
+| HTTP API | `GET /`, `GET /health`, `GET /billers`, `POST /quotes`, and Issue #28 `POST /payments` (idempotent orchestration with `TODO(auth)` actor resolution) | `src/app.controller.ts`, `src/modules/billing/billing.controller.ts`, `src/modules/payments/payments.controller.ts` |
 | Bootstrap | Nest app listens on `PORT` (default 3000) at `0.0.0.0`; global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`) | `src/main.ts` |
-| Modules | `AppModule` imports `ConfigModule` (global, Joi validation), `TypeOrmModule.forRootAsync`, `BillingModule` | `src/app.module.ts` |
-| Database | TypeORM + `pg` wired; real migration creates `accounts` (minimal), `billers`, `biller_input_fields`, `promotions`, `bill_quotes`; `synchronize: false` | `src/database/data-source.ts`, `src/database/migrations/1710000000000-InitBillingSchema.ts`, `src/modules/**/entities/` |
+| Modules | `AppModule` imports `ConfigModule` (global, Joi validation), `TypeOrmModule.forRootAsync`, `BillingModule`, `PaymentsModule`; payment ports are wired to transactional TypeORM/ledger/audit adapters | `src/app.module.ts`, `src/modules/payments/payments.module.ts` |
+| Issue #28 Phases A–C | Pure state machine/fraud/idempotency/orchestrator plus transactional persistence adapters, `POST /payments`, biller `pay`/`queryStatus` stubs, persisted re-query schedules, and append-only ledger/audit | `src/modules/payments/`, `src/modules/fraud/`, `src/modules/ledger/`, `src/modules/audit/`, `src/modules/wallets/`, `src/common/time/` |
+| Database | TypeORM + `pg` wired; additive migrations create 13 tables (5 billing + 8 payment-side); `synchronize: false`. Ledger/audit have DB triggers rejecting UPDATE/DELETE; wallets have no balance columns | `src/database/data-source.ts`, `src/database/migrations/`, `src/modules/**/entities/` |
 | Redis/queues | **No** Redis client or queue code; Redis only in Compose | `docker-compose.yaml:86-100` |
-| Biller adapters | `BillerAdapter` interface + factory + deterministic stub adapters for ElectroCo/AquaCo/TopUpNet/NetCo; real protocol clients still TODO | `src/integrations/billers/` |
-| Auth/RBAC/HMAC | **None**; secrets validated at startup but no guards/roles/signature verification. Endpoints open with `TODO(auth)` markers | `.env.example`, `src/config/env.validation.ts`, `src/modules/billing/billing.controller.ts` |
-| Test suite | 9 suites / 39 tests (money, fee strategies, promotions, quotes, domain + DB-backed billing, controller, env validation, skeleton) | `npx jest --runInBand` |
+| Biller adapters | `BillerAdapter` interface (inquire/pay/queryStatus) + factory + deterministic stubs; NetCo rejects live pay/status so it stays `FundsHeld` until batch upload; real protocol clients still TODO | `src/integrations/billers/` |
+| Auth/RBAC/HMAC | **None**; secrets validated at startup but no guards/roles/signature verification. Billing and payment endpoints are open with `TODO(auth)` markers; actor/payer IDs still come from request placeholders | `.env.example`, `src/config/env.validation.ts`, `src/modules/billing/billing.controller.ts`, `src/modules/payments/payments.controller.ts` |
+| Test suite | 21 suites / 101 tests (money, Cairo date, fees, promotions, quotes, billing, fraud + fraud gate, payment state/idempotency/orchestration, ledger wallet gate, payment unit-of-work, migration, payment controller/service, biller stubs, env/skeleton) | `npx jest --runInBand` |
 | Mock billers | Stub adapters in-process; **no mock biller Compose services** yet (NFR-11 / FR-15 still open) | `src/integrations/billers/stub-biller.adapter.ts` |
 | Local state | `node_modules`/`dist` created locally (gitignored); `.env` still absent locally | workspace check |
 
@@ -89,7 +90,7 @@ All design sources are PlantUML in `docs/design/` (copies also exist under `stit
 | Styles & module responsibilities | `docs/design/Architectural Styles & Module Responsibilities.puml` | Style-to-component mapping |
 | Runtime relations & data flow | `docs/design/Runtime Component Relations & Data Flow.puml` | Six numbered runtime flows |
 | Domain class model | `docs/design/domain-class.puml` | Entities, state handlers, adapters, strategies, fraud chain |
-| ER database | `docs/design/er-database.puml` | 15-table relational schema + invariants |
+| ER database | `docs/design/er-database.puml` | 17-entity relational schema + invariants |
 | Pay-bill sequence | `docs/design/sequence-pay-bill.puml` | Happy path, idempotency, hold, biller outcomes |
 | Refund sequence | `docs/design/sequence-refund.puml` | `Failed → Refunded` atomic release + notifications |
 | Payment state machine | `docs/design/state-payment.puml` | 8 states, legal transitions, final states |
@@ -182,8 +183,8 @@ flowchart TB
 
 - **Biller isolation boundary (NFR-4):** adding/changing a biller may touch only the biller integration module + configuration. No changes in accounts, wallet, payment orchestration, fraud, ledger, or notification modules.
 - **PostgreSQL is the source of truth.** Ledger, audit, idempotency, timers/schedules, notifications, runtime config live in PG. Redis is a transport/queue convenience; after a flush the app must rebuild work from PG (`docker-compose.yaml:89-92`).
-- **Transaction boundary:** ledger entry + daily-limit consumption + audit record commit atomically. If audit write fails, money does not move (`docs/requirements.md` FR-25).
-- **Ledger invariant:** `wallets` has no mutable balance columns; `available`/`held` = `SUM(ledger_entries.amount)` grouped by bucket (`docs/design/er-database.puml:244-249`).
+- **Transaction boundary:** one `PaymentUnitOfWork` shares an `EntityManager` with every payment port, so payment rows, transitions, ledger entries and audit records commit atomically. Daily-limit consumption is derived from immutable payment rows, not a mutable counter (`docs/requirements.md` FR-25).
+- **Ledger invariant:** `wallets` has no mutable balance columns; `available`/`held` = `SUM(ledger_entries.amount)` grouped by bucket. Repositories expose no update/delete paths and PostgreSQL triggers reject direct mutation (`docs/design/er-database.puml:244-249`).
 - **Final states:** `Completed`, `Rejected`, `Refunded` are immutable. `Failed` is transient (pre-refund), not final.
 - **Unknown:** funds stay held; customer sees “Sent / Processing”; no direct `Unknown → Refunded` edge; resolution only via re-query/callback/settlement evidence.
 
@@ -191,18 +192,19 @@ flowchart TB
 
 | # | Discrepancy | Evidence | Agent guidance |
 |---|---|---|---|
-| D1 | Diagrams describe full domain; runtime is still partial (Issue #27 billing slice added) | `docs/design/*.puml` vs `src/` | Treat diagrams as target spec. Only `GET /billers` + `POST /quotes` from the billing slice are implemented; do not assume payments/admin/etc. exist. |
+| D1 | Diagrams describe full domain; runtime is still partial (Issue #27 billing slice + Issue #28 Phases A–C payment slice added) | `docs/design/*.puml` vs `src/` | Treat diagrams as target spec. HTTP now has `POST /payments` plus async/worker/webhook/admin gaps; the payment state machine/fraud/idempotency/orchestration are wired to persistence but active timers, callbacks, notifications and reconciliation remain target-only. |
 | D2 | Persistence/validation deps now installed; **queue deps still absent** | `package.json`: `@nestjs/config`, `@nestjs/typeorm`, `typeorm`, `pg`, `class-validator`, `class-transformer`, `joi`, `dotenv` | Redis/queue client still a future slice; add deps and update `AGENT.md` before implementing jobs. |
 | D3 | Migration scripts now real (compiled TypeORM CLI) | `package.json` `migration:run` / `migration:run:prod`; `src/database/data-source.ts` | Keep migrations backward compatible (expand/contract; see `deploy.sh:66-68`). |
-| D4 | ERD defines 15 tables; 5 implemented (`accounts` minimal + billing tables), no `biller_services` table yet | `src/database/migrations/1710000000000-InitBillingSchema.ts`; `BillingService.toDefinition()` uses seeded service mapping | Remaining 10 tables are still target-only; promote services to a table when admin CRUD lands; preserve append-only constraints. |
+| D4 | ERD defines 17 entities; 13 tables implemented after Issue #28 Phase B (5 billing + 8 payment-side), no `biller_services` table yet | `src/database/migrations/`; `BillingService.toDefinition()` uses seeded service mapping | Remaining 4 ERD entities are target-only: `notifications`, `settlement_files`, `reconciliation_discrepancies`, `system_configurations`. Additive extensions: `payment_transitions.actor_id` and `idempotency_keys.created_at` preserve Phase A domain data. |
 | D5 | NFR-11 requires Compose to start “3 mock billers”; Compose starts only api/migrate/postgres/redis | `docs/requirements.md` NFR-11, `docker-compose.yaml` | Add mock biller services before claiming NFR-11 satisfied. `README.md:3-12` correctly calls the current stack a foundation. |
 | D6 | Biller protocol conflict: use-case says AquaCo **SOAP/XML**, ElectroCo **REST/JSON**; architecture docs say AquaCo **REST/JSON** and ElectroCo **v2 signed/piasters** | `docs/design/use-case.puml:99-102` vs `docs/design/Architectural Styles & Module Responsibilities.puml:49-50`, `docs/design/Architecture Diagram.puml:23,69-70,83-84` | Requirements/stakeholders (§2, `docs/requirements.md`) are authoritative: AquaCo SOAP/XML, ElectroCo v2 signed REST/piasters, TopUpNet async REST, NetCo CSV. Correct diagrams when implementing. |
 | D7 | Startup secret validation now implemented via `ConfigModule` + Joi (missing/`CHANGE_ME` secrets fail fast); auth/HMAC still absent | `.env.example:8`, `src/config/env.validation.ts`, `src/app.module.ts` | Do not log secret values. Guard/HMAC work is tracked in D8. |
-| D8 | JWT/HMAC secrets exist in env but no auth/RBAC/HMAC implementation; Issue #27 endpoints are intentionally open with `TODO(auth)` | `.env.example`; `src/modules/billing/billing.controller.ts`; `src/modules/billing/dto/create-quote.dto.ts` (`customerId` TODO) | Implement guards, role decorators, and signature verification before exposing protected/admin routes; do not step on auth/accounts slice. |
+| D8 | JWT/HMAC secrets exist in env but no auth/RBAC/HMAC implementation; Issue #27 and Issue #28 endpoints are intentionally open with `TODO(auth)` | `.env.example`; `src/modules/billing/billing.controller.ts`; `src/modules/payments/payments.controller.ts`; DTO `customerId`/`payerId` placeholders | Implement guards, role decorators, and signature verification before exposing protected/admin routes; do not step on auth/accounts slice. |
 | D9 | CI does not test the 8 hard cases, coverage threshold, load, or reconciliation | `.github/workflows/ci.yml:43-90` (lint/build/unit/compose smoke only); Trivy runs only in parked CD | Add the required tests to CI when code exists; update this row. |
 | D10 | Local Node is v24; container/engine target Node 22 | workspace `node --version` vs `Dockerfile:10`, `package.json:53-55` | Use Node 22 for parity or update both deliberately. |
 | D11 | `docs/design` and `stitch/stitch` contain duplicate diagram copies; an extra `Architecture Diagram.puml` exists only in repo docs | file listing | Treat `docs/design/` as canonical; avoid editing both copies silently. |
 | D12 | Use-case diagram labels TopUpNet as a live biller and a callback actor; NetCo batch optional | `docs/design/use-case.puml:86-103` | Preserve distinction: TopUpNet is the only callback source; NetCo is batch-only. |
+| D13 | Issue #28 ports are now wired to persistence/API, but active workers, HMAC webhook, notification providers and settlement reconciliation are still absent | `src/modules/payments/payments.module.ts`, `src/modules/payments/persistence/`, `src/integrations/billers/` vs `docs/design/er-database.puml`, `sequence-pay-bill.puml` | Keep using the narrow ports rather than duplicating orchestration rules. Persisted re-query rows are written on `UNKNOWN`; executing timers, TopUpNet webhook and SMS/push providers remain deferred for this issue. |
 
 ---
 
@@ -219,15 +221,25 @@ flowchart TB
 │   ├── app.service.ts                # greeting + HealthResponse
 │   ├── app.controller.spec.ts        # skeleton smoke tests
 │   ├── config/                       # env.validation.ts (Joi fail-fast), app.config.ts
-│   ├── common/money/                 # Money value object + spec
+│   ├── common/
+│   │   ├── money/                    # Money value object + spec
+│   │   └── time/                     # Cairo business date helper + spec
 │   ├── database/
 │   │   ├── data-source.ts            # TypeORM CLI data source (compiled migration runner)
-│   │   └── migrations/               # 1710000000000-InitBillingSchema.ts
-│   ├── integrations/billers/         # BillerAdapter interface, factory, stub adapters
+│   │   └── migrations/               # billing baseline + AddPaymentSchema1710000001000
+│   ├── integrations/billers/         # BillerAdapter (inquire/pay/queryStatus), factory, stubs
 │   └── modules/
 │       ├── accounts/entities/        # minimal AccountEntity for FK integrity
-│       └── billing/                  # entity/DTO/controller/service/module + specs
-│           ├── fees/ promotions/ quotes/ billers/   # domain rules + specs
+│       ├── audit/                    # append-only audit repository/gate/entity
+│       ├── billing/                  # entity/DTO/controller/service/module + specs
+│       │   └── fees/ promotions/ quotes/ billers/   # domain rules + specs
+│       ├── fraud/                    # fraud chain + persistence gate + specs
+│       ├── ledger/                   # append-only ledger repository, derived balances, wallet gate
+│       ├── payments/                 # state machine, idempotency, orchestrator, API + specs
+│       │   ├── state/ idempotency/ orchestration/
+│       │   ├── entities/ persistence/ integration/ dto/
+│       │   └── payments.module.ts / payments.controller.ts / payments.service.ts
+│       └── wallets/entities/         # wallet identity only (no balance columns)
 ├── docs/
 │   ├── requirements.md               # canonical 28 FRs (FR-27 deferred), 12 NFRs, decisions
 │   ├── design/*.puml                 # 9 PlantUML sources (see §2.1)
@@ -252,25 +264,26 @@ flowchart TB
 
 ### 3.2 Module Map (partially implemented)
 
-Use NestJS module-per-bounded-context. `config/`, `common/money/`, `integrations/billers/`, `modules/accounts/entities/`, and `modules/billing/` (Issue #27) now exist; the remaining contexts below are still target-only.
+Use NestJS module-per-bounded-context. `config/`, `common/money/`, `common/time/`, `integrations/billers/`, `modules/accounts/entities/`, `modules/billing/` (Issue #27), and `modules/fraud/`, `modules/payments/`, `modules/ledger/`, `modules/audit/`, `modules/wallets/entities/` (Issue #28) now exist. Payment persistence, Nest wiring and `POST /payments` are implemented; notifications, workers, callbacks and reconciliation remain target-only.
 
 ```text
 src/
 ├── config/                     # env validation, typed config, startup fail-fast
 ├── common/
 │   ├── money/                  # Money value object, EGP decimal helpers (HALF_UP)
-│   ├── errors/                 # domain/API error taxonomy
-│   └── decorators/guards/      # RBAC, current-actor
+│   ├── time/                   # Cairo business date helper (implemented)
+│   ├── errors/                 # domain/API error taxonomy (target-only)
+│   └── decorators/guards/      # RBAC, current-actor (target-only)
 ├── modules/
 │   ├── accounts/               # registration, verification, block/unblock, RBAC
-│   ├── wallets/                # ledger-derived balances, top-ups
-│   ├── ledger/                 # append-only entries, balance queries
+│   ├── wallets/                # wallet identity only; balances derived from ledger
+│   ├── ledger/                 # append-only entries, balance queries (implemented)
 │   ├── billing/                # billers, services, input fields, promotions, quotes
-│   ├── payments/               # orchestrator, state machine, idempotency
-│   ├── fraud/                  # account/velocity/single/daily chain
-│   ├── notifications/          # SMS/push/in-terminal + retry worker
-│   ├── reconciliation/         # settlement ingest, discrepancy report
-│   ├── audit/                  # append-only audit writes/search
+│   ├── payments/               # state machine, idempotency, orchestrator, API + persistence (implemented)
+│   ├── fraud/                  # account/velocity/single/daily chain + persistence gate (implemented)
+│   ├── notifications/          # SMS/push/in-terminal + retry worker (target-only; no-op port wired)
+│   ├── reconciliation/         # settlement ingest, discrepancy report (target-only)
+│   ├── audit/                  # append-only audit writes (implemented; search target-only)
 │   ├── admin/                  # runtime config, daily totals
 │   └── support/                # payment search/history, account actions
 ├── integrations/billers/
@@ -306,6 +319,8 @@ src/
 - **Idempotency scope:** `(actorId, endpoint, key)`, TTL 24 h; same payload replays original result; different payload or in-flight duplicate → `409 Conflict`; missing key → validation error (FR-10).
 
 ### 4.2 Payment State Machine (authoritative)
+
+**Issue #28 status:** the transition matrix is pure immutable domain logic in `src/modules/payments/state/payment-state.ts`, persisted through `payment_transitions` by `TypeOrmPaymentStore`. Transitions are append-only and row-locked on `payments`; no separate HTTP transition endpoint exists.
 
 ```mermaid
 stateDiagram-v2
@@ -347,7 +362,7 @@ stateDiagram-v2
 
 ### 4.3 Pay-a-Bill End-to-End (target)
 
-**Issue #27 slice shipped:** `GET /billers` (FR-7) and `POST /quotes` (FR-8: inquiry → amount/fee/total + 7-day locked quote; FR-16 fee and Cairo promotion rules). `POST /payments` and all wallet/ledger steps below remain target-only.
+**Issues #27/#28 shipped:** `GET /billers`, `POST /quotes`, and `POST /payments`. The payment workflow decisions in `src/modules/payments/orchestration/payment-orchestration.ts` are wired through narrow ports to `BillingQuoteGate`, `FraudCheckGate`, `TypeOrmIdempotencyGate`, `TypeOrmPaymentStore`, `LedgerWalletGate`, `TypeOrmAuditGate`, `AdapterBillerPaymentGateway`, `TypeOrmRequeryGate` and `NoopNotificationGate`, all sharing one transaction per request. Active workers, callbacks and notification providers are still deferred.
 
 1. Client sends `POST /payments` with `quoteId`, `idempotencyKey`, payer/customer IDs.
 2. **Idempotency gate:** replay cached response (`200`/rejected) or `409` on payload mismatch/in-flight.
@@ -370,6 +385,8 @@ stateDiagram-v2
 - `LedgerEntryType`: `TOP_UP`, `HOLD`, `RELEASE`, `CAPTURE`, `COMMISSION`; `BalanceBucket`: `AVAILABLE`, `HELD`.
 - Exact decimals: `0.10 + 0.20 = 0.30`; DB `DECIMAL(19,2)`; application decimal type; `HALF_UP`.
 - Atomicity: if any write in a hold/release/capture fails, none persist.
+
+**Issue #28 status:** `LedgerRepository` exposes only `append()` and `sumByBucket()`; PostgreSQL triggers reject direct UPDATE/DELETE on `ledger_entries` and `audit_logs`. Wallet rows contain identity/currency only, and the daily-limit consumption is inferred from immutable payment states rather than a mutable counter.
 
 ### 4.5 Fees, Promotions & Commission
 
@@ -395,6 +412,8 @@ stateDiagram-v2
 - **Consumption/restoration:** principal consumed on `FundsHeld` (including `SentToBiller`/`Unknown`); restored on `Failed → Refunded`, including an `Unknown` later refused. Fees excluded from limits.
 - **Agent payments:** customer limits and status apply; agent wallet funds the payment.
 
+**Issue #28 status:** `src/modules/fraud/fraud-check.ts` implements the ordered chain (account status → velocity → single → daily), exact rejection reasons, agent velocity exemption, and Basic/Verified principal limits. `FraudCheckGate` supplies account/wallet/daily usage from PostgreSQL, persists a 10-minute velocity block, and lazily clears expired blocks. A background unblock timer is still deferred.
+
 ### 4.7 Background Jobs & Timers (target, restart-safe)
 
 | Job | Schedule | State source | Behavior |
@@ -404,6 +423,8 @@ stateDiagram-v2
 | Notification retry | 10 s, 45 s, 2.5 min (4 attempts total) | `notifications` in PG | Mark `DELIVERED`/`UNDELIVERED`; never alter payment state |
 | NetCo batch | Daily CSV upload + next-morning result | settlement/result files | Upload → `SentToBiller`; result → `Completed` or `Failed → Refunded` |
 | Nightly reconciliation | Nightly per biller | settlement files + ledger | Match, dedupe by file hash, flag discrepancies, write audit |
+
+**Issue #28 status:** `requery_schedules` rows at 1/5/15 minutes are persisted on `UNKNOWN` and cancelled on refund/completion. No worker executes them yet; timers survive restarts as rows, but firing/resolution requires the deferred job layer.
 
 Redis (AOF, `noeviction`) may transport jobs, but the app must rebuild pending work from PostgreSQL after a flush/restart (NFR-8).
 
@@ -433,7 +454,7 @@ Redis (AOF, `noeviction`) may transport jobs, but the app must rebuild pending w
 - **TypeScript:** `strictNullChecks` + `noImplicitAny` are on; `strict: true` is **not** enabled (`tsconfig.json`). Prefer explicit types on public boundaries; no `any` unless justified.
 - **DB naming:** `snake_case` tables/columns, plural table names (`ledger_entries`, `requery_schedules`). TS/DTO: `camelCase`. Enums: DB `UPPER_SNAKE` strings as in ERD; TS PascalCase.
 - **Time:** store UTC timestamps; compute Cairo business day in the app (`TZ=Africa/Cairo` in containers, PG stores UTC).
-- **API:** validate DTOs (validation library not yet installed); return explicit domain errors/reasons; never leak secrets or raw card data.
+- **API:** validate DTOs with `class-validator` + global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`); return explicit domain errors/reasons; never leak secrets or raw card data.
 - **Money:** dedicated `Money`/decimal value object; accept no JS `number` for monetary fields; 2 dp `HALF_UP`; currency fixed `EGP`.
 - **Errors/state:** illegal state transitions must be rejected and logged; do not silently coerce.
 
@@ -443,14 +464,14 @@ Redis (AOF, `noeviction`) may transport jobs, but the app must rebuild pending w
 - NFR-6: >=70% line coverage on domain logic; one automated test per hard case; TDD evidence for >=3 features.
 - **8 hard cases that must exist:** duplicate payment request; 12 s biller response → `Unknown`; AquaCo refusal → `Failed` + refund + SMS; two concurrent payments with one affordable; SMS provider down at completion; duplicate TopUpNet callback; settlement file disagreeing with a `Failed` payment; adding a biller without touching other modules.
 - Add integration/contract tests for: HMAC valid/invalid/replayed callbacks; RBAC; restart mid-timer; ledger update/delete rejection; decimal arithmetic; reconciliation mismatch.
-- CI currently runs only lint/build/unit/compose smoke (`.github/workflows/ci.yml`); do not claim NFR coverage until tests are added.
+- Current local suite: 21 suites / 101 tests. `collectCoverageFrom` now includes runtime TypeScript modules (excluding specs, `main.ts`, migrations); domain coverage is high (state 100% lines, fraud 98%, orchestration 94%, idempotency 97%). CI still runs only lint/build/unit/compose smoke; do not claim full NFR/CI coverage until the hard cases and threshold are added to CI.
 
 ### 5.3 Configuration & Secrets
 
 - Copy `.env.example` → `.env`; `CHANGE_ME` values are placeholders and must be replaced. Never commit `.env`.
 - Required secrets: `DB_PASSWORD`, `JWT_SECRET`, `BILLER_CALLBACK_HMAC_SECRET`; biller/provider URLs and keys; `BACKUP_DIR`.
 - Compose injects `TZ`, `DB_HOST`, `DB_PORT`, `REDIS_HOST`, `REDIS_PORT` (`docker-compose.yaml:11-16`). App reads `PORT`.
-- Startup must fail fast on missing/placeholder secrets (documented in `.env.example`; **not implemented**).
+- Startup fails fast on missing/placeholder secrets via `ConfigModule` + Joi (`src/config/env.validation.ts`); secret values are never logged.
 - Runtime config lives in `system_configurations` and is admin-editable; core rules remain static.
 
 ### 5.4 Git / CI Discipline
@@ -469,7 +490,7 @@ Redis (AOF, `noeviction`) may transport jobs, but the app must rebuild pending w
 npm ci
 npm run lint
 npm run build
-npm test                 # Jest (9 suites / 39 tests as of 2026-12-15)
+npm test                 # Jest (21 suites / 101 tests after Issue #28 Phase C)
 npm run test:cov         # coverage -> ./coverage
 cp .env.example .env     # set DB_PASSWORD/JWT_SECRET/BILLER_CALLBACK_HMAC_SECRET
 npm run migration:run    # builds, then TypeORM CLI applies compiled migrations
@@ -477,7 +498,7 @@ npm run start:dev        # Nest watch, PORT default 3000
 npm run start:prod       # node dist/main.js (after build)
 ```
 
-Startup fails fast if a required secret is missing or still `CHANGE_ME` (`src/config/env.validation.ts`). Health check: `GET http://localhost:3000/health` → `{"status":"ok","uptime":...}`. Issue #27 endpoints: `GET http://localhost:3000/billers`, `POST http://localhost:3000/quotes` (JSON body: `billerCode`, `subscriberIdentifier`, optional `serviceCode`, `requestedAmount`, `customerId` — `customerId` is a TODO(auth) workaround for the FK).
+Startup fails fast if a required secret is missing or still `CHANGE_ME` (`src/config/env.validation.ts`). Health check: `GET http://localhost:3000/health` → `{"status":"ok","uptime":...}`. Issue #27 endpoints: `GET /billers`, `POST /quotes` (`billerCode`, `subscriberIdentifier`, optional `serviceCode`, `requestedAmount`, `customerId` — `customerId` is a TODO(auth) workaround). Issue #28 endpoint: `POST /payments` with JSON `{ quoteId, optional payerId }` and required `Idempotency-Key` header (body `idempotencyKey` is a compatibility fallback); payer/customer remain `TODO(auth)` placeholders.
 
 ### 6.2 Docker Compose (recommended clean-clone path)
 
@@ -490,7 +511,7 @@ docker compose down -v   # stop + remove volumes
 
 Services: `api` (dev target, bind-mounted source, inspector `127.0.0.1:9229`), `migrate` (profile `migrate`, one-shot), `postgres` 16.16, `redis` 7.4. Optional pgAdmin: `docker compose -f docker-compose.yaml -f docker-compose.tools.yaml up -d pgadmin`.
 
-Migrations: `docker compose run --rm migrate` runs `migration:run:prod` (compiled data source; creates the 5 tables + seed billers/placeholder account).
+Migrations: `docker compose run --rm migrate` runs `migration:run:prod` (compiled data source; creates 13 tables + seed billers/placeholder account/wallet).
 
 ### 6.3 Production / Server
 
@@ -538,5 +559,7 @@ Append a new row for every architectural/dependency/API/schema/directory/workflo
 
 | Date (UTC) | Agent / Author | Change | Files |
 |---|---|---|---|
-| 2026-12-11 | OpenCode (initial analysis) | Created `AGENT.md`; documented target architecture from 9 PlantUML diagrams + requirements, mapped current NestJS skeleton, recorded 12 diagram↔code discrepancies, invariants, workflows, conventions, and guardrails. No application source modified. | `AGENT.md` |
+| 2026-12-15 | OpenCode (Issue #28 Phases B/C) | Implemented payment persistence and API wiring: additive 8-table migration (wallets, ledger_entries, payments, payment_transitions, idempotency_keys with composite unique, requery_schedules, biller_callbacks, audit_logs), append-only DB triggers/repositories, ledger-derived balances, transaction-scoped TypeORM adapters, `POST /payments`, `BillerAdapter.pay/queryStatus` stubs (NetCo batch-safe), persisted 1/5/15-minute re-query rows, velocity-block persistence and no-op notification port. Updated coverage collection and `AGENT.md`. Active workers, TopUpNet HMAC webhook, notification providers and reconciliation remain deferred. | `src/database/migrations/1710000001000-AddPaymentSchema.ts`, `src/database/data-source.ts`, `src/app.module.ts`, `src/modules/{payments,fraud,ledger,audit,wallets}/`, `src/integrations/billers/`, `package.json`, `AGENT.md` |
+| 2026-12-15 | OpenCode (Issue #28 Phase A) | Added pure payment domain: strict immutable state machine, chain-of-responsibility fraud checks, composite-key idempotency decisions, Cairo business date helper, and payment orchestrator with narrow ports + in-memory-fake unit tests. No schema/HTTP/worker/callback/notification wiring yet. Cleaned stale `AGENT.md` notes (validation/Joi status, 17-entity ERD count) and recorded Phase A status. | `src/common/time/`, `src/modules/fraud/`, `src/modules/payments/`, `src/modules/billing/promotions/promotion.ts`, `AGENT.md` |
 | 2026-12-15 | OpenCode (Issue #27) | Implemented FR-7/FR-8/FR-16 billing slice: `Money` value object, fee strategies, Cairo promotions, 7-day quotes, biller catalog, stub `BillerAdapter`s, `GET /billers` + `POST /quotes`. Added TypeORM/`pg`/`@nestjs/config`/Joi/validation deps, real schema migration (`accounts` minimal + billing tables), fail-fast secret validation, global `ValidationPipe`, and updated migration scripts. Auth/RBAC/audit, payment orchestration, Redis/queues, and mock-biller Compose services remain deferred. | `src/common/money/`, `src/config/`, `src/database/`, `src/integrations/billers/`, `src/modules/{accounts,billing}/`, `src/app.module.ts`, `src/main.ts`, `package.json`, `package-lock.json`, `.env.example`, `docker-compose.yaml`, `AGENT.md` |
+| 2026-12-11 | OpenCode (initial analysis) | Created `AGENT.md`; documented target architecture from 9 PlantUML diagrams + requirements, mapped current NestJS skeleton, recorded 12 diagram↔code discrepancies, invariants, workflows, conventions, and guardrails. No application source modified. | `AGENT.md` |
