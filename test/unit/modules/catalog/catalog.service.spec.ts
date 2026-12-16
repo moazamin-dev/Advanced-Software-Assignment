@@ -1,5 +1,5 @@
 ﻿import { CatalogService } from '@app/modules/catalog/catalog.service';
-import { AuditAction, BillerServiceKind, BillerType, FeeStrategyType, InputFieldDataType, Role } from '@app/common/contracts/enums';
+import { BillerServiceKind, BillerType, FeeStrategyType, InputFieldDataType, Role } from '@app/common/contracts/enums';
 import { PromotionOverlapError, ValidationError } from '@app/common/errors/errors';
 
 function actor() { return { accountId: 'admin-1', role: Role.ADMIN, tokenId: 't', tokenVersion: 1 } as any; }
@@ -75,3 +75,4 @@ describe('CatalogService', () => {
     await expect(svc.replaceFields(actor(), b.id, serviceId, { fields: [{ name: 'phone', label: 'Phone', dataType: InputFieldDataType.PHONE_EG, required: true, validationRegex: '[', displayOrder: 0 }] } as any)).rejects.toBeInstanceOf(ValidationError);
   });
 });
+
