@@ -7,6 +7,8 @@ import {
   BillerTimeoutError,
 } from '../contracts';
 import { BillerAdapterRegistry } from '../registry/biller-adapter.registry';
+import { liveTimeoutApplies } from '../shared/policy/biller-execution.policy';
+import { withTimeout } from '../shared/timeout/with-timeout';
 import {
   BILLER_INTEGRATION_OPTIONS,
   BillerFacadeOptions,
@@ -38,7 +40,7 @@ export class BillerFacade {
 
   inquire(request: BillInquiryRequest): Promise<BillQuote> {
     const adapter = this.registry.get(request.billerCode);
-    return this.withTimeout(request.billerCode, 'inquire', () =>
+    return this.execute(request.billerCode, 'inquire', () =>
       adapter.inquire(request),
     );
   }
@@ -46,7 +48,7 @@ export class BillerFacade {
   async pay(request: BillerPaymentRequest): Promise<BillerResult> {
     const adapter = this.registry.get(request.billerCode);
     try {
-      return await this.withTimeout(request.billerCode, 'pay', () =>
+      return await this.execute(request.billerCode, 'pay', () =>
         adapter.pay(request),
       );
     } catch (error) {
@@ -63,7 +65,7 @@ export class BillerFacade {
   ): Promise<BillerResult> {
     const adapter = this.registry.get(billerCode);
     try {
-      return await this.withTimeout(billerCode, 'queryStatus', () =>
+      return await this.execute(billerCode, 'queryStatus', () =>
         adapter.queryStatus(billerReference),
       );
     } catch (error) {
@@ -74,31 +76,19 @@ export class BillerFacade {
     }
   }
 
-  private async withTimeout<T>(
+  private execute<T>(
     billerCode: string,
     operation: string,
     call: () => Promise<T>,
   ): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        reject(
-          new BillerTimeoutError(
-            billerCode,
-            operation,
-            this.requestTimeoutMs,
-          ),
-        );
-      }, this.requestTimeoutMs);
-    });
-
-    try {
-      return await Promise.race([call(), timeout]);
-    } finally {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
+    if (!liveTimeoutApplies(billerCode)) {
+      return call();
     }
+
+    return withTimeout(call, {
+      timeoutMs: this.requestTimeoutMs,
+      createTimeoutError: (timeoutMs) =>
+        new BillerTimeoutError(billerCode, operation, timeoutMs),
+    });
   }
 }
