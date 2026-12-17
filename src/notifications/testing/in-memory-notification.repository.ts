@@ -23,6 +23,21 @@ export class InMemoryNotificationRepository
     );
   }
 
+  async listDue(at: Date): Promise<readonly NotificationRecord[]> {
+    return [...this.notifications.values()]
+      .filter(
+        (notification) =>
+          notification.status === 'PENDING' &&
+          notification.nextRetryAt !== undefined &&
+          notification.nextRetryAt.getTime() <= at.getTime(),
+      )
+      .sort(
+        (left, right) =>
+          (left.nextRetryAt?.getTime() ?? 0) -
+          (right.nextRetryAt?.getTime() ?? 0),
+      );
+  }
+
   all(): readonly NotificationRecord[] {
     return [...this.notifications.values()];
   }

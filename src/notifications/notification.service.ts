@@ -10,6 +10,7 @@ import {
   renderPaymentNotification,
   sanitizeNotificationText,
 } from './payment-notification.template';
+import { nextRetryAt } from './notification-retry.policy';
 import { NotificationProvider } from './providers/notification.provider';
 
 export interface NotificationServiceOptions {
@@ -118,6 +119,7 @@ export class NotificationService {
           ...base,
           status: 'PENDING',
           attemptCount: 1,
+          nextRetryAt: nextRetryAt(1, base.createdAt),
           lastError: sanitizeNotificationText(detail),
         };
         await this.options.repository.save(pending);

@@ -7,4 +7,6 @@ export interface NotificationRepository {
   listByPayment(
     paymentRef: string,
   ): Promise<readonly NotificationRecord[]>;
+  /** Pending notifications whose persisted nextRetryAt is due. */
+  listDue(at: Date): Promise<readonly NotificationRecord[]>;
 }
