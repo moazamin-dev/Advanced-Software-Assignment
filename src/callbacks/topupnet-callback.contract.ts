@@ -5,6 +5,17 @@
 
 export type TopUpNetCallbackOutcome = 'COMPLETED' | 'FAILED';
 
+export type TopUpNetCallbackDisposition =
+  | 'PROCESSED'
+  | 'DUPLICATE'
+  | 'CONFLICT';
+
+export interface TopUpNetCallbackResult {
+  readonly disposition: TopUpNetCallbackDisposition;
+  readonly paylinkReference: string;
+  readonly outcome: TopUpNetCallbackOutcome;
+}
+
 export interface TopUpNetCallbackRecord {
   readonly paylinkReference: string;
   readonly outcome: TopUpNetCallbackOutcome;
@@ -29,6 +40,15 @@ export class InvalidTopUpNetSignatureError extends Error {
 export class InvalidTopUpNetCallbackError extends Error {
   constructor(reason: string) {
     super(`Invalid TopUpNet callback: ${reason}`);
+    this.name = new.target.name;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+/** Raised when a signed callback names a PayLink payment that does not exist. */
+export class UnknownTopUpNetCallbackReferenceError extends Error {
+  constructor(readonly paylinkReference: string) {
+    super(`No payment exists for PayLink reference "${paylinkReference}"`);
     this.name = new.target.name;
     Object.setPrototypeOf(this, new.target.prototype);
   }
