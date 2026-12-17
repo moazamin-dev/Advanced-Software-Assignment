@@ -71,7 +71,7 @@ PayLink is an Egyptian bill-payment and digital-wallet backend (comparable to Fa
 | Biller adapters | **None** | no `src/integrations` |
 | Auth/RBAC/HMAC | **None**; secrets exist only in env template | `.env.example:23-25` |
 | Test suite | 2 Jest assertions on the skeleton | `src/app.controller.spec.ts` |
-| Mock billers | **Not present** in Compose (required by NFR-11 / FR-15) | `docker-compose.yaml` services: api, migrate, postgres, redis |
+| Mock billers | Present as local `mock-*` services (NFR-11 / FR-15) | `docker-compose.yaml`, `docker-compose.prod.yaml`, `docker/mocks/billers/server.js` |
 | Local state | `node_modules`, `dist`, `.env` absent | workspace check |
 
 ---
@@ -194,7 +194,7 @@ flowchart TB
 | D2 | No persistence/queue/HTTP/validation dependencies installed | `package.json:17-34` has only Nest core + rxjs | Before implementing DB/queues/adapters, add deps and update `AGENT.md`. |
 | D3 | No migrations or schema; migration scripts are placeholders | `package.json:14-15`: scripts only `console.log` | Implement real migrations; keep them backward compatible (see `deploy.sh:66-68`). |
 | D4 | ERD defines 15 tables; zero tables exist in code | `docs/design/er-database.puml` | Create schema via migrations; preserve append-only constraints. |
-| D5 | NFR-11 requires Compose to start “3 mock billers”; Compose starts only api/migrate/postgres/redis | `docs/requirements.md` NFR-11, `docker-compose.yaml` | Add mock biller services before claiming NFR-11 satisfied. `README.md:3-12` correctly calls the current stack a foundation. |
+| D5 | NFR-11 requires Compose to start mock billers; the local stack now defines `mock-electroco`, `mock-aquaco`, `mock-topupnet`, and `mock-netco` | `docs/requirements.md` NFR-11, `docker-compose.yaml`, `docker-compose.prod.yaml`, `docker/mocks/billers/server.js` | Resolved: keep biller-named Compose services confined to `mock-*`; production integration code must not become a Compose service. |
 | D6 | Biller protocol conflict: use-case says AquaCo **SOAP/XML**, ElectroCo **REST/JSON**; architecture docs say AquaCo **REST/JSON** and ElectroCo **v2 signed/piasters** | `docs/design/use-case.puml:99-102` vs `docs/design/Architectural Styles & Module Responsibilities.puml:49-50`, `docs/design/Architecture Diagram.puml:23,69-70,83-84` | Requirements/stakeholders (§2, `docs/requirements.md`) are authoritative: AquaCo SOAP/XML, ElectroCo v2 signed REST/piasters, TopUpNet async REST, NetCo CSV. Correct diagrams when implementing. |
 | D7 | Startup secret validation is documented but absent | `.env.example:8` (“MUST refuse to start” on `CHANGE_ME`), `src/main.ts` does not validate | Add a config module that fails fast; do not log secret values. |
 | D8 | JWT/HMAC secrets exist in env but no auth/RBAC/HMAC implementation | `.env.example:23-25`; `src/` has none | Implement guards, role decorators, and signature verification before exposing protected routes. |
@@ -231,6 +231,8 @@ flowchart TB
 ├── docker-compose.deploy.yaml        # server override: prebuilt image by digest
 ├── docker-compose.tools.yaml         # dev-only pgAdmin
 ├── deploy.sh                         # server deploy/confirm/rollback with pre-migration dump
+├── docker/mocks/billers/server.js     # local mock ElectroCo/AquaCo/TopUpNet/NetCo API
+├── scripts/                          # migration runner + stack smoke test
 ├── package.json / package-lock.json  # scripts + deps
 ├── tsconfig.json / tsconfig.build.json / nest-cli.json / .eslintrc.js
 ├── .env.example                      # required env template (never commit .env)
@@ -521,4 +523,5 @@ Append a new row for every architectural/dependency/API/schema/directory/workflo
 
 | Date (UTC) | Agent / Author | Change | Files |
 |---|---|---|---|
+| 2026-12-17 | OpenCode | Merged `main` into `feat/issue-29-biller-adapters`; preserved both branches' biller env settings, kept local mock-stack defaults, narrowed the Compose guard to allow only `mock-*` biller services, and expanded Jest coverage globs to the domain/biller modules. | `.env.example`, `package.json`, `src/biller-integration/biller-integration.module.spec.ts`, `AGENT.md` |
 | 2026-12-11 | OpenCode (initial analysis) | Created `AGENT.md`; documented target architecture from 9 PlantUML diagrams + requirements, mapped current NestJS skeleton, recorded 12 diagram↔code discrepancies, invariants, workflows, conventions, and guardrails. No application source modified. | `AGENT.md` |
