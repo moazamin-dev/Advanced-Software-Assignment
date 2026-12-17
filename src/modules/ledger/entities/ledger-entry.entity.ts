@@ -1,12 +1,14 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { LedgerBucket, LedgerEntryType } from '../../../common/contracts/enums';
+import { decimalTransformer } from '../../../common/money/decimal.transformer';
 
-export type LedgerEntryType = 'TOP_UP' | 'HOLD' | 'RELEASE' | 'CAPTURE' | 'COMMISSION';
-export type BalanceBucket = 'AVAILABLE' | 'HELD';
-
-/** Append-only. Corrections are new reversing entries, never updates/deletes. */
-@Entity('ledger_entries')
+/**
+ * Append-only ledger row. `payment_id` is the additive #28 link to payments;
+ * `idempotency_key` participates in the canonical ledger posting uniqueness constraint.
+ */
+@Entity({ name: 'ledger_entries' })
 export class LedgerEntryEntity {
-  @PrimaryGeneratedColumn({ type: 'bigint' })
+  @PrimaryGeneratedColumn('increment', { type: 'bigint' })
   id!: string;
 
   @Column({ name: 'wallet_id', type: 'bigint' })
@@ -18,18 +20,27 @@ export class LedgerEntryEntity {
   @Column({ name: 'entry_type', type: 'varchar', length: 20 })
   entryType!: LedgerEntryType;
 
-  @Column({ type: 'varchar', length: 10 })
-  bucket!: BalanceBucket;
+  @Column({ name: 'bucket', type: 'varchar', length: 10 })
+  bucket!: LedgerBucket;
 
-  @Column({ type: 'decimal', precision: 19, scale: 2 })
+  @Column({
+    name: 'amount',
+    type: 'decimal',
+    precision: 19,
+    scale: 2,
+    transformer: decimalTransformer,
+  })
   amount!: string;
 
-  @Column({ type: 'varchar', length: 3, default: 'EGP' })
+  @Column({ name: 'currency', type: 'varchar', length: 3, default: 'EGP' })
   currency!: 'EGP';
 
-  @Column({ name: 'reference_code', type: 'varchar', length: 100, nullable: true })
-  referenceCode!: string | null;
+  @Column({ name: 'reference_code', type: 'varchar', length: 100 })
+  referenceCode!: string;
 
-  @CreateDateColumn({ name: 'created_at', type: 'timestamp' })
+  @Column({ name: 'idempotency_key', type: 'varchar', length: 128 })
+  idempotencyKey!: string;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 }

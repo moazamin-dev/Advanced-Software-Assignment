@@ -1,7 +1,9 @@
-import { MigrationInterface, QueryRunner } from 'typeorm';
+﻿import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Additive #28 schema. Existing billing tables are untouched.
+ * Additive #28 payment schema, aligned with the canonical core/audit/idempotency schema.
+ * Shared tables are created with the canonical shape when absent and patched with
+ * additive columns when a database already ran the main migrations.
  * Ledger/audit mutation is blocked by DB triggers as well as repository APIs.
  */
 export class AddPaymentSchema1710000001000 implements MigrationInterface {
@@ -13,7 +15,8 @@ export class AddPaymentSchema1710000001000 implements MigrationInterface {
         id BIGSERIAL PRIMARY KEY,
         account_id BIGINT NOT NULL UNIQUE REFERENCES accounts(id),
         currency VARCHAR(3) NOT NULL DEFAULT 'EGP',
-        created_at TIMESTAMP NOT NULL DEFAULT now()
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT chk_wallets_currency CHECK (currency = 'EGP')
       )
     `);
 
@@ -36,8 +39,8 @@ export class AddPaymentSchema1710000001000 implements MigrationInterface {
         biller_reference VARCHAR(100) NULL,
         failure_reason VARCHAR(255) NULL,
         cairo_business_date DATE NOT NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT now(),
-        finalized_at TIMESTAMP NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        finalized_at TIMESTAMPTZ NULL,
         CONSTRAINT chk_payment_state CHECK (state IN (
           'INITIATED', 'FUNDS_HELD', 'SENT_TO_BILLER', 'COMPLETED',
           'FAILED', 'UNKNOWN', 'REJECTED', 'REFUNDED'
@@ -53,7 +56,7 @@ export class AddPaymentSchema1710000001000 implements MigrationInterface {
         to_state VARCHAR(20) NOT NULL,
         trigger_source VARCHAR(100) NOT NULL,
         actor_id VARCHAR(64) NULL,
-        occurred_at TIMESTAMP NOT NULL DEFAULT now()
+        occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
 
@@ -67,20 +70,32 @@ export class AddPaymentSchema1710000001000 implements MigrationInterface {
         status VARCHAR(20) NOT NULL,
         response_code INT NULL,
         response_body TEXT NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT now(),
-        expires_at TIMESTAMP NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        expires_at TIMESTAMPTZ NOT NULL,
+        CONSTRAINT chk_idempotency_status CHECK (status IN ('IN_PROGRESS', 'IN_FLIGHT', 'COMPLETED', 'FAILED', 'UNKNOWN', 'REJECTED', 'REFUNDED', 'FUNDS_HELD')),
         CONSTRAINT uq_idempotency_scope UNIQUE (actor_id, endpoint, idem_key)
       )
     `);
+
+    // Main's already-created idempotency_keys has no created_at column.
+    await queryRunner.query(`
+      ALTER TABLE idempotency_keys
+        ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    `);
+
+    // Existing main tables only allow IN_PROGRESS/COMPLETED; widen for payment states.
+    await queryRunner.query(`ALTER TABLE idempotency_keys DROP CONSTRAINT IF EXISTS chk_idempotency_status`);
+    await queryRunner.query(`ALTER TABLE idempotency_keys
+      ADD CONSTRAINT chk_idempotency_status CHECK (status IN ('IN_PROGRESS', 'IN_FLIGHT', 'COMPLETED', 'FAILED', 'UNKNOWN', 'REJECTED', 'REFUNDED', 'FUNDS_HELD'))`);
 
     await queryRunner.query(`
       CREATE TABLE IF NOT EXISTS requery_schedules (
         id BIGSERIAL PRIMARY KEY,
         payment_id BIGINT NOT NULL REFERENCES payments(id) ON DELETE CASCADE,
         attempt_number INT NOT NULL,
-        scheduled_at TIMESTAMP NOT NULL,
+        scheduled_at TIMESTAMPTZ NOT NULL,
         status VARCHAR(20) NOT NULL,
-        executed_at TIMESTAMP NULL,
+        executed_at TIMESTAMPTZ NULL,
         CONSTRAINT chk_requery_attempt CHECK (attempt_number IN (1, 2, 3))
       )
     `);
@@ -93,22 +108,27 @@ export class AddPaymentSchema1710000001000 implements MigrationInterface {
         callback_status VARCHAR(20) NOT NULL,
         signature_valid BOOLEAN NOT NULL,
         raw_payload TEXT NULL,
-        received_at TIMESTAMP NOT NULL DEFAULT now()
+        received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
 
     await queryRunner.query(`
       CREATE TABLE IF NOT EXISTS audit_logs (
         id BIGSERIAL PRIMARY KEY,
-        actor_id VARCHAR(64) NULL,
+        actor_id BIGINT NULL REFERENCES accounts(id),
         actor_type VARCHAR(20) NOT NULL,
         action VARCHAR(100) NOT NULL,
         target_table VARCHAR(50) NOT NULL,
         target_id VARCHAR(64) NOT NULL,
+        reference_code VARCHAR(100) NULL,
+        trigger_source VARCHAR(100) NULL,
         reason TEXT NULL,
         before_json TEXT NULL,
         after_json TEXT NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT now()
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT chk_audit_actor_type CHECK (
+          actor_type IN ('CUSTOMER', 'AGENT', 'ADMIN', 'SUPPORT', 'FINANCE_ANALYST', 'AUDITOR', 'SYSTEM')
+        )
       )
     `);
 
@@ -119,12 +139,36 @@ export class AddPaymentSchema1710000001000 implements MigrationInterface {
         payment_id BIGINT NULL REFERENCES payments(id),
         entry_type VARCHAR(20) NOT NULL,
         bucket VARCHAR(10) NOT NULL,
-        amount DECIMAL(19,2) NOT NULL,
+        amount DECIMAL(19, 2) NOT NULL,
         currency VARCHAR(3) NOT NULL DEFAULT 'EGP',
-        reference_code VARCHAR(100) NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT now(),
-        CONSTRAINT chk_ledger_bucket CHECK (bucket IN ('AVAILABLE', 'HELD'))
+        reference_code VARCHAR(100) NOT NULL,
+        idempotency_key VARCHAR(128) NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT chk_ledger_amount_nonzero CHECK (amount <> 0),
+        CONSTRAINT chk_ledger_currency CHECK (currency = 'EGP'),
+        CONSTRAINT chk_ledger_entry_type CHECK (entry_type IN ('TOP_UP', 'HOLD', 'RELEASE', 'CAPTURE', 'COMMISSION')),
+        CONSTRAINT chk_ledger_bucket CHECK (bucket IN ('AVAILABLE', 'HELD')),
+        CONSTRAINT chk_ledger_sign_matrix CHECK (
+          (entry_type = 'TOP_UP' AND bucket = 'AVAILABLE') OR
+          (entry_type = 'HOLD' AND ((bucket = 'AVAILABLE' AND amount < 0) OR (bucket = 'HELD' AND amount > 0))) OR
+          (entry_type = 'RELEASE' AND ((bucket = 'HELD' AND amount < 0) OR (bucket = 'AVAILABLE' AND amount > 0))) OR
+          (entry_type = 'CAPTURE' AND bucket = 'HELD' AND amount < 0) OR
+          (entry_type = 'COMMISSION' AND bucket = 'AVAILABLE' AND amount > 0)
+        ),
+        CONSTRAINT uq_ledger_idempotency_wallet_bucket UNIQUE (idempotency_key, wallet_id, bucket)
       )
+    `);
+
+    await queryRunner.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_ledger_ref_type_wallet_bucket
+        ON ledger_entries (reference_code, entry_type, wallet_id, bucket)
+        WHERE reference_code IS NOT NULL
+    `);
+
+    // Main's already-created ledger_entries has no payment_id column.
+    await queryRunner.query(`
+      ALTER TABLE ledger_entries
+        ADD COLUMN IF NOT EXISTS payment_id BIGINT NULL REFERENCES payments(id)
     `);
 
     await queryRunner.query(`
@@ -185,14 +229,10 @@ export class AddPaymentSchema1710000001000 implements MigrationInterface {
       await queryRunner.query(`DROP TRIGGER IF EXISTS ${table}_append_only_update ON ${table}`);
       await queryRunner.query(`DROP TRIGGER IF EXISTS ${table}_append_only_delete ON ${table}`);
     }
-    await queryRunner.query(`DROP TABLE IF EXISTS ledger_entries`);
-    await queryRunner.query(`DROP TABLE IF EXISTS audit_logs`);
     await queryRunner.query(`DROP TABLE IF EXISTS biller_callbacks`);
     await queryRunner.query(`DROP TABLE IF EXISTS requery_schedules`);
-    await queryRunner.query(`DROP TABLE IF EXISTS idempotency_keys`);
     await queryRunner.query(`DROP TABLE IF EXISTS payment_transitions`);
     await queryRunner.query(`DROP TABLE IF EXISTS payments`);
-    await queryRunner.query(`DROP TABLE IF EXISTS wallets`);
     await queryRunner.query(`DROP FUNCTION IF EXISTS paylink_forbid_audit_mutation()`);
   }
 }

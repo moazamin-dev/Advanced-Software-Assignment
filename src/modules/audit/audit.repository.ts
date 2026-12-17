@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common';
+import { ActorType } from '../../common/contracts/enums';
 import { PaymentUnitOfWork } from '../payments/persistence/payment-unit-of-work';
 import { AuditLogEntity } from './entities/audit-log.entity';
 
 export interface NewAuditLog {
   actorId?: string | null;
-  actorType: 'ACCOUNT' | 'SYSTEM';
+  actorType: ActorType;
   action: string;
   targetTable: string;
   targetId: string;
+  referenceCode?: string | null;
+  triggerSource?: string | null;
   reason?: string | null;
   beforeJson?: string | null;
   afterJson?: string | null;
@@ -26,6 +29,8 @@ export class AuditRepository {
       action: entry.action,
       targetTable: entry.targetTable,
       targetId: entry.targetId,
+      referenceCode: entry.referenceCode ?? null,
+      triggerSource: entry.triggerSource ?? null,
       reason: entry.reason ?? null,
       beforeJson: entry.beforeJson ?? null,
       afterJson: entry.afterJson ?? null,

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+﻿import { Injectable } from '@nestjs/common';
 import {
   IdempotencyKeyRecord,
   IdempotencyScope,
@@ -22,7 +22,7 @@ export class TypeOrmIdempotencyGate {
       where: {
         actorId: scope.actorId,
         endpoint: scope.endpoint,
-        key: scope.key,
+        idemKey: scope.key,
       },
     });
     return entity ? this.toRecord(entity) : null;
@@ -37,7 +37,7 @@ export class TypeOrmIdempotencyGate {
     const values = {
       actorId: record.actorId,
       endpoint: record.endpoint,
-      key: record.key,
+      idemKey: record.key,
       requestHash: record.requestHash,
       status: record.status,
       createdAt: record.createdAt,
@@ -49,7 +49,7 @@ export class TypeOrmIdempotencyGate {
     try {
       if (existing) {
         await repo.update(
-          { actorId: record.actorId, endpoint: record.endpoint, key: record.key },
+          { actorId: record.actorId, endpoint: record.endpoint, idemKey: record.key },
           values,
         );
       } else {
@@ -70,7 +70,7 @@ export class TypeOrmIdempotencyGate {
     responseBody: string,
   ): Promise<void> {
     await this.unitOfWork.manager.getRepository(IdempotencyKeyEntity).update(
-      { actorId: record.actorId, endpoint: record.endpoint, key: record.key },
+      { actorId: record.actorId, endpoint: record.endpoint, idemKey: record.key },
       { status, responseCode, responseBody },
     );
   }
@@ -79,9 +79,9 @@ export class TypeOrmIdempotencyGate {
     return {
       actorId: String(entity.actorId),
       endpoint: entity.endpoint,
-      key: entity.key,
+      key: entity.idemKey,
       requestHash: entity.requestHash,
-      status: entity.status,
+      status: entity.status as IdempotencyStatus,
       createdAt: entity.createdAt,
       expiresAt: entity.expiresAt,
       ...(entity.responseCode === null || entity.responseCode === undefined ? {} : { responseCode: entity.responseCode }),

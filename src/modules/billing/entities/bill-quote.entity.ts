@@ -17,7 +17,7 @@ export class BillQuoteEntity {
   @Column({ name: 'biller_id', type: 'bigint' })
   billerId!: string;
 
-  @ManyToOne(() => BillerEntity, (biller) => biller.quotes)
+  @ManyToOne(() => BillerEntity)
   @JoinColumn({ name: 'biller_id' })
   biller!: BillerEntity;
 

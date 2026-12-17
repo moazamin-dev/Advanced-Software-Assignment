@@ -1,65 +1,58 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
-import appConfig from './config/app.config';
-import { envValidationSchema } from './config/env.validation';
+import { BillerIntegrationModule } from './biller-integration';
+import { HttpExceptionFilter } from './common/errors/http-exception.filter';
+import { SerializationInterceptor } from './common/http/serialization.interceptor';
+import { configuration } from './config/configuration';
+import { validateEnv } from './config/env.validation';
+import { DatabaseModule } from './database/database.module';
+import { AccountsModule } from './modules/accounts/accounts.module';
+import { AuditModule } from './modules/audit/audit.module';
+import { AuthModule } from './modules/auth/auth.module';
 import { BillingModule } from './modules/billing/billing.module';
-import { AccountEntity } from './modules/accounts/entities/account.entity';
-import { BillerEntity } from './modules/billing/entities/biller.entity';
-import { BillerInputFieldEntity } from './modules/billing/entities/biller-input-field.entity';
-import { PromotionEntity } from './modules/billing/entities/promotion.entity';
-import { BillQuoteEntity } from './modules/billing/entities/bill-quote.entity';
-import { WalletEntity } from './modules/wallets/entities/wallet.entity';
-import { LedgerEntryEntity } from './modules/ledger/entities/ledger-entry.entity';
-import { PaymentEntity } from './modules/payments/entities/payment.entity';
-import { PaymentTransitionEntity } from './modules/payments/entities/payment-transition.entity';
-import { IdempotencyKeyEntity } from './modules/payments/entities/idempotency-key.entity';
-import { RequeryScheduleEntity } from './modules/payments/entities/requery-schedule.entity';
-import { BillerCallbackEntity } from './modules/payments/entities/biller-callback.entity';
-import { AuditLogEntity } from './modules/audit/entities/audit-log.entity';
+import { CatalogModule } from './modules/catalog/catalog.module';
+import { IdempotencyModule } from './modules/idempotency/idempotency.module';
+import { LedgerModule } from './modules/ledger/ledger.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { SupportModule } from './modules/support/support.module';
+import { SystemConfigModule } from './modules/system-config/system-config.module';
+import { WalletsModule } from './modules/wallets/wallets.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [appConfig],
-      validationSchema: envValidationSchema,
+      load: [configuration],
+      validate: validateEnv,
     }),
-    TypeOrmModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        type: 'postgres',
-        host: config.get<string>('database.host'),
-        port: config.get<number>('database.port'),
-        username: config.get<string>('database.username'),
-        password: config.get<string>('database.password'),
-        database: config.get<string>('database.name'),
-        entities: [
-          AccountEntity,
-          BillerEntity,
-          BillerInputFieldEntity,
-          PromotionEntity,
-          BillQuoteEntity,
-          WalletEntity,
-          LedgerEntryEntity,
-          PaymentEntity,
-          PaymentTransitionEntity,
-          IdempotencyKeyEntity,
-          RequeryScheduleEntity,
-          BillerCallbackEntity,
-          AuditLogEntity,
-        ],
-        synchronize: false,
-      }),
-    }),
+    DatabaseModule,
+    AuditModule,
+    AccountsModule,
+    LedgerModule,
+    IdempotencyModule,
+    WalletsModule,
+    AuthModule,
+    CatalogModule,
+    SystemConfigModule,
+    SupportModule,
+    BillerIntegrationModule.forRoot(),
     BillingModule,
     PaymentsModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    {
+      provide: APP_FILTER,
+      useClass: HttpExceptionFilter,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: SerializationInterceptor,
+    },
+  ],
 })
 export class AppModule {}
-

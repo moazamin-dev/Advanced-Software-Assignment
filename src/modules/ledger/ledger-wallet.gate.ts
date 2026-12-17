@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Money } from '../../common/money/money';
+import { LedgerBucket, LedgerEntryType } from '../../common/contracts/enums';
 import { WalletGate } from '../payments/orchestration/payment-orchestration';
 import { PaymentUnitOfWork } from '../payments/persistence/payment-unit-of-work';
 import { WalletEntity } from '../wallets/entities/wallet.entity';
@@ -32,7 +33,7 @@ export class LedgerWalletGate implements WalletGate {
       .getOne();
     if (!wallet) return { ok: false, reason: 'wallet not found' };
 
-    const available = await this.ledger.sumByBucket(input.walletId, 'AVAILABLE');
+    const available = await this.ledger.sumByBucket(input.walletId, LedgerBucket.AVAILABLE);
     if (available.cmp(input.amount) < 0) return { ok: false, reason: 'insufficient funds' };
 
     const paymentId = await this.paymentIdForRef(input.paymentRef);
@@ -40,16 +41,16 @@ export class LedgerWalletGate implements WalletGate {
       {
         walletId: input.walletId,
         paymentId,
-        entryType: 'HOLD',
-        bucket: 'AVAILABLE',
+        entryType: LedgerEntryType.HOLD,
+        bucket: LedgerBucket.AVAILABLE,
         amount: negative(input.amount),
         referenceCode: input.paymentRef,
       },
       {
         walletId: input.walletId,
         paymentId,
-        entryType: 'HOLD',
-        bucket: 'HELD',
+        entryType: LedgerEntryType.HOLD,
+        bucket: LedgerBucket.HELD,
         amount: input.amount,
         referenceCode: input.paymentRef,
       },
@@ -63,8 +64,8 @@ export class LedgerWalletGate implements WalletGate {
       {
         walletId,
         paymentId: await this.paymentIdForRef(input.paymentRef),
-        entryType: 'CAPTURE',
-        bucket: 'HELD',
+        entryType: LedgerEntryType.CAPTURE,
+        bucket: LedgerBucket.HELD,
         amount: negative(input.amount),
         referenceCode: input.paymentRef,
       },
@@ -78,16 +79,16 @@ export class LedgerWalletGate implements WalletGate {
       {
         walletId,
         paymentId,
-        entryType: 'RELEASE',
-        bucket: 'HELD',
+        entryType: LedgerEntryType.RELEASE,
+        bucket: LedgerBucket.HELD,
         amount: negative(input.amount),
         referenceCode: input.paymentRef,
       },
       {
         walletId,
         paymentId,
-        entryType: 'RELEASE',
-        bucket: 'AVAILABLE',
+        entryType: LedgerEntryType.RELEASE,
+        bucket: LedgerBucket.AVAILABLE,
         amount: input.amount,
         referenceCode: input.paymentRef,
       },
@@ -120,8 +121,8 @@ export class LedgerWalletGate implements WalletGate {
       {
         walletId,
         paymentId: await this.paymentIdForRef(input.paymentRef),
-        entryType: 'COMMISSION',
-        bucket: 'AVAILABLE',
+        entryType: LedgerEntryType.COMMISSION,
+        bucket: LedgerBucket.AVAILABLE,
         amount: input.amount,
         referenceCode: input.paymentRef,
       },

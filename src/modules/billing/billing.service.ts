@@ -110,8 +110,8 @@ export class BillingService {
     if (this.memoryMode) return listActiveBillers(this.memBillers);
     const billers = await this.billerRepo!.find({
       where: { isActive: true },
-      relations: { inputFields: true },
-      order: { code: 'ASC', inputFields: { displayOrder: 'ASC' } },
+      relations: { services: { inputFields: true } },
+      order: { code: 'ASC' },
     });
     return billers.map((b) => this.toDefinition(b));
   }
@@ -165,7 +165,7 @@ export class BillingService {
   private async inquireDb(request: InquiryRequest): Promise<InquiryResponse> {
     const biller = await this.billerRepo!.findOne({
       where: { code: request.billerCode.toUpperCase() },
-      relations: { inputFields: true },
+      relations: { services: { inputFields: true } },
     });
     if (!biller || !biller.isActive) {
       throw new BillerNotAvailableError(request.billerCode);
@@ -173,7 +173,7 @@ export class BillingService {
 
     this.validateSubscriberInput(biller, {
       subscriberIdentifier: request.subscriberIdentifier,
-      [biller.inputFields[0]?.fieldName ?? 'subscriberIdentifier']: request.subscriberIdentifier,
+      [this.inputFieldsFor(biller)[0]?.fieldName ?? 'subscriberIdentifier']: request.subscriberIdentifier,
       ...(request.requestedAmount ? { requestedAmount: request.requestedAmount } : {}),
     });
 
@@ -182,7 +182,10 @@ export class BillingService {
     assertAmountWithinSinglePaymentLimits(principal);
 
     const now = request.now ?? new Date();
-    const feeStrategy = buildFeeStrategy(biller.feeStrategyType as FeeStrategyType, this.parseFeeConfig(biller.feeConfigJson) as unknown as FeeConfig);
+    const feeStrategy = buildFeeStrategy(
+      this.normalizeFeeStrategy(biller.feeStrategyType),
+      this.parseFeeConfig(biller.feeConfigJson) as unknown as FeeConfig,
+    );
     const rawFee = feeStrategy.calculate(principal);
     const promoEntity = await this.promoRepo!.findOne({
       where: { billerId: biller.id, isActive: true },
@@ -272,7 +275,7 @@ export class BillingService {
     } else {
       const biller = await this.billerRepo!.findOne({ where: { id: billerId! } });
       if (!biller) throw new BillerNotAvailableError(String(billerId));
-      feeStrategyType = biller.feeStrategyType as FeeStrategyType;
+      feeStrategyType = this.normalizeFeeStrategy(biller.feeStrategyType);
       feeConfig = this.parseFeeConfig(biller.feeConfigJson) as unknown as FeeConfig;
       code = biller.code;
     }
@@ -316,7 +319,7 @@ export class BillingService {
   }
 
   private validateSubscriberInput(biller: BillerEntity, payload: Record<string, unknown>): void {
-    for (const field of biller.inputFields ?? []) {
+    for (const field of this.inputFieldsFor(biller)) {
       const value = payload[field.fieldName];
       if (field.isRequired && (value === undefined || value === null || String(value).trim() === '')) {
         throw new Error(`Missing required field: ${field.fieldName}`);
@@ -330,17 +333,50 @@ export class BillingService {
     }
   }
 
+  private inputFieldsFor(
+    b: BillerEntity,
+  ): NonNullable<BillerEntity['inputFields']> {
+    if (b.inputFields?.length) return b.inputFields;
+    return (b.services ?? [])
+      .filter((service) => service.isActive !== false)
+      .flatMap((service) =>
+        (service.inputFields ?? []).map((field) => ({
+          id: field.id,
+          billerId: b.id,
+          serviceId: field.serviceId,
+          fieldName: field.fieldName,
+          label: field.label,
+          dataType: field.dataType,
+          isRequired: field.isRequired,
+          validationRegex: field.validationRegex,
+          displayOrder: field.displayOrder,
+        })),
+      )
+      .sort((a, b2) => a.displayOrder - b2.displayOrder);
+  }
+
+  private normalizeFeeStrategy(type: string): FeeStrategyType {
+    if (type === 'PERCENT_MIN' || type === 'PERCENTAGE') return 'PERCENTAGE';
+    return type as FeeStrategyType;
+  }
+
   private toDefinition(b: BillerEntity): BillerDefinition {
+    const dbServices = (b.services ?? [])
+      .filter((service) => service.isActive !== false)
+      .map((service) => ({
+        serviceCode: service.code,
+        name: service.name,
+        active: service.isActive !== false,
+      }));
     return {
       code: b.code,
       name: b.name,
       billerType: b.billerType as BillerDefinition['billerType'],
       active: b.isActive,
-      feeStrategyType: b.feeStrategyType as BillerDefinition['feeStrategyType'],
+      feeStrategyType: this.normalizeFeeStrategy(b.feeStrategyType) as BillerDefinition['feeStrategyType'],
       feeConfig: this.parseFeeConfig(b.feeConfigJson),
-      // TODO(schema): promote services to a biller_services table when admin CRUD lands; for now use the seeded mapping.
-      services: findBillerByCode(b.code, DEFAULT_BILLERS)?.services ?? [],
-      inputFields: (b.inputFields ?? []).map((f) => ({
+      services: dbServices.length > 0 ? dbServices : findBillerByCode(b.code, DEFAULT_BILLERS)?.services ?? [],
+      inputFields: this.inputFieldsFor(b).map((f) => ({
         name: f.fieldName,
         label: f.label,
         dataType: f.dataType,
