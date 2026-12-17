@@ -1,6 +1,8 @@
 import { Controller, Get } from '@nestjs/common';
 import { AppService, HealthResponse } from './app.service';
+import { Public } from './common/security/security';
 
+@Public()
 @Controller()
 export class AppController {
   constructor(private readonly appService: AppService) {}

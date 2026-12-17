@@ -34,7 +34,8 @@ entity "ledger_entries" as ledger_entries {
   * bucket : VARCHAR(10)
   * amount : DECIMAL(19,2)
   * currency : VARCHAR(3) DEFAULT 'EGP'
-  reference_code : VARCHAR(100)
+  * reference_code : VARCHAR(100)
+  * idempotency_key : VARCHAR(128)
   * created_at : TIMESTAMP
 }
 
@@ -125,7 +126,7 @@ entity "idempotency_keys" as idempotency_keys {
   --
   * actor_id : BIGINT <<FK>>
   * endpoint : VARCHAR(100)
-  * idem_key : VARCHAR(128) <<UK>>
+  * idem_key : VARCHAR(128)
   * request_hash : VARCHAR(128)
   * status : VARCHAR(20)
   response_code : INT
@@ -207,10 +208,50 @@ entity "audit_logs" as audit_logs {
   * action : VARCHAR(100)
   * target_table : VARCHAR(50)
   * target_id : VARCHAR(64)
+  reference_code : VARCHAR(100)
+  trigger_source : VARCHAR(100)
   reason : TEXT
   before_json : TEXT
   after_json : TEXT
   * created_at : TIMESTAMP
+}
+
+entity "otp_challenges" as otp_challenges {
+  * id : BIGINT <<PK>>
+  --
+  * mobile_number : VARCHAR(20)
+  account_id : BIGINT <<FK>>
+  * purpose : VARCHAR(30)
+  * code_hash : VARCHAR(255)
+  * expires_at : TIMESTAMP
+  * attempt_count : INT DEFAULT 0
+  consumed_at : TIMESTAMP
+  * created_at : TIMESTAMP
+}
+
+entity "auth_credentials" as auth_credentials {
+  * account_id : BIGINT <<PK,FK>>
+  --
+  * password_hash : VARCHAR(255)
+  * hash_algorithm : VARCHAR(30)
+  * password_updated_at : TIMESTAMP
+  * failed_login_attempts : INT DEFAULT 0
+  locked_until : TIMESTAMP
+  last_login_at : TIMESTAMP
+  * token_version : INT DEFAULT 0
+  * created_at : TIMESTAMP
+}
+
+entity "refresh_tokens" as refresh_tokens {
+  * id : BIGINT <<PK>>
+  --
+  * account_id : BIGINT <<FK>>
+  * token_hash : VARCHAR(255) <<UK>>
+  * family_id : VARCHAR(64)
+  * issued_at : TIMESTAMP
+  * expires_at : TIMESTAMP
+  revoked_at : TIMESTAMP
+  replaced_by_id : BIGINT <<FK>>
 }
 
 accounts ||--o| wallets : owns
@@ -222,6 +263,9 @@ accounts ||--o{ promotions : creates
 accounts ||--o{ notifications : receives
 accounts ||--o{ audit_logs : acts
 accounts ||--o{ system_configurations : updates
+accounts ||--o| auth_credentials : authenticates
+accounts ||--o{ refresh_tokens : holds
+accounts |o--o{ otp_challenges : verifies
 
 wallets ||--o{ ledger_entries : posts
 payments |o--o{ ledger_entries : referenced_by
