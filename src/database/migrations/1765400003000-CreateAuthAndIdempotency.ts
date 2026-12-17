@@ -1,11 +1,11 @@
-import { MigrationInterface, QueryRunner } from 'typeorm';
+﻿import { MigrationInterface, QueryRunner } from 'typeorm';
 
 export class CreateAuthAndIdempotency1765400003000 implements MigrationInterface {
   name = 'CreateAuthAndIdempotency1765400003000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
-      CREATE TABLE otp_challenges (
+      CREATE TABLE IF NOT EXISTS otp_challenges (
         id BIGSERIAL PRIMARY KEY,
         mobile_number VARCHAR(20) NOT NULL,
         account_id BIGINT NULL REFERENCES accounts(id),
@@ -19,12 +19,12 @@ export class CreateAuthAndIdempotency1765400003000 implements MigrationInterface
     `);
 
     await queryRunner.query(`
-      CREATE INDEX idx_otp_mobile_purpose_created
+      CREATE INDEX IF NOT EXISTS idx_otp_mobile_purpose_created
         ON otp_challenges (mobile_number, purpose, created_at DESC);
     `);
 
     await queryRunner.query(`
-      CREATE TABLE auth_credentials (
+      CREATE TABLE IF NOT EXISTS auth_credentials (
         account_id BIGINT PRIMARY KEY REFERENCES accounts(id),
         password_hash VARCHAR(255) NOT NULL,
         hash_algorithm VARCHAR(30) NOT NULL,
@@ -38,7 +38,7 @@ export class CreateAuthAndIdempotency1765400003000 implements MigrationInterface
     `);
 
     await queryRunner.query(`
-      CREATE TABLE refresh_tokens (
+      CREATE TABLE IF NOT EXISTS refresh_tokens (
         id BIGSERIAL PRIMARY KEY,
         account_id BIGINT NOT NULL REFERENCES accounts(id),
         token_hash VARCHAR(255) NOT NULL UNIQUE,
@@ -51,15 +51,15 @@ export class CreateAuthAndIdempotency1765400003000 implements MigrationInterface
     `);
 
     await queryRunner.query(`
-      CREATE INDEX idx_refresh_tokens_family ON refresh_tokens (family_id);
+      CREATE INDEX IF NOT EXISTS idx_refresh_tokens_family ON refresh_tokens (family_id);
     `);
 
     await queryRunner.query(`
-      CREATE INDEX idx_refresh_tokens_account ON refresh_tokens (account_id);
+      CREATE INDEX IF NOT EXISTS idx_refresh_tokens_account ON refresh_tokens (account_id);
     `);
 
     await queryRunner.query(`
-      CREATE TABLE idempotency_keys (
+      CREATE TABLE IF NOT EXISTS idempotency_keys (
         id BIGSERIAL PRIMARY KEY,
         actor_id BIGINT NOT NULL REFERENCES accounts(id),
         endpoint VARCHAR(100) NOT NULL,
@@ -75,7 +75,7 @@ export class CreateAuthAndIdempotency1765400003000 implements MigrationInterface
     `);
 
     await queryRunner.query(`
-      CREATE INDEX idx_idempotency_expires_at ON idempotency_keys (expires_at);
+      CREATE INDEX IF NOT EXISTS idx_idempotency_expires_at ON idempotency_keys (expires_at);
     `);
   }
 

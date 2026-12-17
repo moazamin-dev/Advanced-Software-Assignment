@@ -172,5 +172,3 @@ describe('Auth security, OTP, tokens, and guards', () => {
     await expect(rolesGuard.canActivate(ctx)).rejects.toThrow(/Insufficient role/);
   });
 });
-
-

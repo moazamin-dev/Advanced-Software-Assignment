@@ -200,4 +200,3 @@ export class CatalogService implements CatalogQueryPort {
     });
   }
 }
-

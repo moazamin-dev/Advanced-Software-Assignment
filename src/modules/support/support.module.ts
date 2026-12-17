@@ -18,4 +18,3 @@ import { SupportPaymentsService } from './support-payments.service';
   ],
 })
 export class SupportModule {}
-

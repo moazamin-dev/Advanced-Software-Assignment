@@ -1,11 +1,11 @@
-import { MigrationInterface, QueryRunner } from 'typeorm';
+﻿import { MigrationInterface, QueryRunner } from 'typeorm';
 
 export class CreateCoreSchema1765400001000 implements MigrationInterface {
   name = 'CreateCoreSchema1765400001000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
-      CREATE TABLE accounts (
+      CREATE TABLE IF NOT EXISTS accounts (
         id BIGSERIAL PRIMARY KEY,
         mobile_number VARCHAR(20) NOT NULL UNIQUE,
         full_name VARCHAR(120) NOT NULL,
@@ -22,7 +22,7 @@ export class CreateCoreSchema1765400001000 implements MigrationInterface {
     `);
 
     await queryRunner.query(`
-      CREATE TABLE wallets (
+      CREATE TABLE IF NOT EXISTS wallets (
         id BIGSERIAL PRIMARY KEY,
         account_id BIGINT NOT NULL UNIQUE REFERENCES accounts(id),
         currency VARCHAR(3) NOT NULL DEFAULT 'EGP',
@@ -32,7 +32,7 @@ export class CreateCoreSchema1765400001000 implements MigrationInterface {
     `);
 
     await queryRunner.query(`
-      CREATE TABLE ledger_entries (
+      CREATE TABLE IF NOT EXISTS ledger_entries (
         id BIGSERIAL PRIMARY KEY,
         wallet_id BIGINT NOT NULL REFERENCES wallets(id),
         entry_type VARCHAR(20) NOT NULL,
@@ -58,24 +58,24 @@ export class CreateCoreSchema1765400001000 implements MigrationInterface {
     `);
 
     await queryRunner.query(`
-      CREATE UNIQUE INDEX uq_ledger_ref_type_wallet_bucket
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_ledger_ref_type_wallet_bucket
         ON ledger_entries (reference_code, entry_type, wallet_id, bucket)
         WHERE reference_code IS NOT NULL;
     `);
 
     await queryRunner.query(`
-      CREATE INDEX idx_ledger_wallet_history
+      CREATE INDEX IF NOT EXISTS idx_ledger_wallet_history
         ON ledger_entries (wallet_id, created_at DESC, id DESC);
     `);
 
     await queryRunner.query(`
-      CREATE INDEX idx_ledger_wallet_topup_day
+      CREATE INDEX IF NOT EXISTS idx_ledger_wallet_topup_day
         ON ledger_entries (wallet_id, entry_type, created_at)
         WHERE entry_type = 'TOP_UP' AND amount > 0;
     `);
 
     await queryRunner.query(`
-      CREATE INDEX idx_ledger_reference_code
+      CREATE INDEX IF NOT EXISTS idx_ledger_reference_code
         ON ledger_entries (reference_code);
     `);
 
@@ -89,6 +89,7 @@ export class CreateCoreSchema1765400001000 implements MigrationInterface {
     `);
 
     await queryRunner.query(`
+      DROP TRIGGER IF EXISTS trg_ledger_entries_append_only ON ledger_entries;
       CREATE TRIGGER trg_ledger_entries_append_only
       BEFORE UPDATE OR DELETE ON ledger_entries
       FOR EACH ROW EXECUTE FUNCTION reject_append_only_mutation();
@@ -98,8 +99,8 @@ export class CreateCoreSchema1765400001000 implements MigrationInterface {
   async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`DROP TRIGGER IF EXISTS trg_ledger_entries_append_only ON ledger_entries;`);
     await queryRunner.query(`DROP FUNCTION IF EXISTS reject_append_only_mutation();`);
-    await queryRunner.query(`DROP TABLE IF EXISTS ledger_entries;`);
-    await queryRunner.query(`DROP TABLE IF EXISTS wallets;`);
-    await queryRunner.query(`DROP TABLE IF EXISTS accounts;`);
+    await queryRunner.query(`DROP TABLE IF EXISTS ledger_entries CASCADE;`);
+    await queryRunner.query(`DROP TABLE IF EXISTS wallets CASCADE;`);
+    await queryRunner.query(`DROP TABLE IF EXISTS accounts CASCADE;`);
   }
 }

@@ -430,7 +430,3 @@ function statusToErrorCode(status: number): ErrorCode {
       return ErrorCode.INTERNAL_ERROR;
   }
 }
-
-
-
-

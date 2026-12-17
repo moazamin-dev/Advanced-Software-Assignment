@@ -158,4 +158,3 @@ export class CatalogRepository {
     return { id: entity.id, billerId: entity.billerId, startDate: entity.startDate, endDate: entity.endDate, isActive: entity.isActive, createdBy: entity.createdBy, createdAt: entity.createdAt };
   }
 }
-

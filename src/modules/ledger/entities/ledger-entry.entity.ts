@@ -2,6 +2,10 @@ import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeor
 import { LedgerBucket, LedgerEntryType } from '../../../common/contracts/enums';
 import { decimalTransformer } from '../../../common/money/decimal.transformer';
 
+/**
+ * Append-only ledger row. `payment_id` is the additive #28 link to payments;
+ * `idempotency_key` participates in the canonical ledger posting uniqueness constraint.
+ */
 @Entity({ name: 'ledger_entries' })
 export class LedgerEntryEntity {
   @PrimaryGeneratedColumn('increment', { type: 'bigint' })
@@ -9,6 +13,9 @@ export class LedgerEntryEntity {
 
   @Column({ name: 'wallet_id', type: 'bigint' })
   walletId!: string;
+
+  @Column({ name: 'payment_id', type: 'bigint', nullable: true })
+  paymentId!: string | null;
 
   @Column({ name: 'entry_type', type: 'varchar', length: 20 })
   entryType!: LedgerEntryType;

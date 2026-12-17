@@ -33,4 +33,20 @@ export class BillerEntity {
 
   @OneToMany(() => BillerServiceEntity, (service) => service.biller)
   services?: BillerServiceEntity[];
+
+  /**
+   * Legacy Issue #27 read shape retained for BillingService/tests.
+   * Runtime DB reads use `services[].inputFields` from the catalog schema.
+   */
+  inputFields!: Array<{
+    id: string;
+    billerId?: string;
+    serviceId?: string;
+    fieldName: string;
+    label: string;
+    dataType: string;
+    isRequired: boolean;
+    validationRegex: string | null;
+    displayOrder: number;
+  }>;
 }

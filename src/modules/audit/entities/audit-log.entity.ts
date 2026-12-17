@@ -1,6 +1,7 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
 import { ActorType } from '../../../common/contracts/enums';
 
+/** Append-only audit record; no updated_at column and no repository update/delete API. */
 @Entity({ name: 'audit_logs' })
 export class AuditLogEntity {
   @PrimaryGeneratedColumn('increment', { type: 'bigint' })

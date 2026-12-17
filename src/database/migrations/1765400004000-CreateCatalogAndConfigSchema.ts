@@ -5,7 +5,7 @@ export class CreateCatalogAndConfigSchema1765400004000 implements MigrationInter
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
-      CREATE TABLE billers (
+      CREATE TABLE IF NOT EXISTS billers (
         id BIGSERIAL PRIMARY KEY,
         code VARCHAR(30) NOT NULL UNIQUE,
         name VARCHAR(120) NOT NULL,
@@ -21,7 +21,7 @@ export class CreateCatalogAndConfigSchema1765400004000 implements MigrationInter
     `);
 
     await queryRunner.query(`
-      CREATE TABLE biller_services (
+      CREATE TABLE IF NOT EXISTS biller_services (
         id BIGSERIAL PRIMARY KEY,
         biller_id BIGINT NOT NULL REFERENCES billers(id) ON DELETE CASCADE,
         code VARCHAR(50) NOT NULL,
@@ -36,7 +36,7 @@ export class CreateCatalogAndConfigSchema1765400004000 implements MigrationInter
     `);
 
     await queryRunner.query(`
-      CREATE TABLE biller_input_fields (
+      CREATE TABLE IF NOT EXISTS biller_input_fields (
         id BIGSERIAL PRIMARY KEY,
         service_id BIGINT NOT NULL REFERENCES biller_services(id) ON DELETE CASCADE,
         field_name VARCHAR(50) NOT NULL,
@@ -50,11 +50,11 @@ export class CreateCatalogAndConfigSchema1765400004000 implements MigrationInter
       );
     `);
     await queryRunner.query(`
-      CREATE INDEX idx_biller_input_fields_service_order ON biller_input_fields (service_id, display_order);
+      CREATE INDEX IF NOT EXISTS idx_biller_input_fields_service_order ON biller_input_fields (service_id, display_order);
     `);
 
     await queryRunner.query(`
-      CREATE TABLE promotions (
+      CREATE TABLE IF NOT EXISTS promotions (
         id BIGSERIAL PRIMARY KEY,
         biller_id BIGINT NOT NULL REFERENCES billers(id),
         start_date DATE NOT NULL,
@@ -66,11 +66,11 @@ export class CreateCatalogAndConfigSchema1765400004000 implements MigrationInter
       );
     `);
     await queryRunner.query(`
-      CREATE INDEX idx_promotions_biller_active_dates ON promotions (biller_id, is_active, start_date, end_date);
+      CREATE INDEX IF NOT EXISTS idx_promotions_biller_active_dates ON promotions (biller_id, is_active, start_date, end_date);
     `);
 
     await queryRunner.query(`
-      CREATE TABLE system_configurations (
+      CREATE TABLE IF NOT EXISTS system_configurations (
         config_key VARCHAR(100) PRIMARY KEY,
         config_value VARCHAR(255) NOT NULL,
         is_runtime_editable BOOLEAN NOT NULL DEFAULT TRUE,
@@ -103,6 +103,6 @@ export class CreateCatalogAndConfigSchema1765400004000 implements MigrationInter
     await queryRunner.query(`DROP TABLE IF EXISTS promotions;`);
     await queryRunner.query(`DROP TABLE IF EXISTS biller_input_fields;`);
     await queryRunner.query(`DROP TABLE IF EXISTS biller_services;`);
-    await queryRunner.query(`DROP TABLE IF EXISTS billers;`);
+    await queryRunner.query(`DROP TABLE IF EXISTS billers CASCADE;`);
   }
 }

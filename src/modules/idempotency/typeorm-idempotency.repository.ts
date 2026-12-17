@@ -46,7 +46,7 @@ export class TypeOrmIdempotencyRepository implements IdempotencyRepository {
     return {
       id: row.id,
       requestHash: row.requestHash,
-      status: row.status,
+      status: row.status as 'IN_PROGRESS' | 'COMPLETED',
       responseCode: row.responseCode,
       responseBody: row.responseBody,
       expiresAt: row.expiresAt,

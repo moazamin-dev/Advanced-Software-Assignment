@@ -12,9 +12,8 @@ module.exports = {
   setupFilesAfterEnv: ['<rootDir>/test/setup/jest.setup.ts'],
   collectCoverageFrom: [
     'src/**/*.ts',
+    '!src/**/*.spec.ts',
     '!src/main.ts',
-    '!src/**/*.module.ts',
-    '!src/**/entities/**',
     '!src/database/migrations/**',
   ],
   coverageDirectory: './coverage',

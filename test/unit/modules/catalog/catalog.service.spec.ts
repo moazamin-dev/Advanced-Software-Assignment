@@ -75,4 +75,3 @@ describe('CatalogService', () => {
     await expect(svc.replaceFields(actor(), b.id, serviceId, { fields: [{ name: 'phone', label: 'Phone', dataType: InputFieldDataType.PHONE_EG, required: true, validationRegex: '[', displayOrder: 0 }] } as any)).rejects.toBeInstanceOf(ValidationError);
   });
 });
-

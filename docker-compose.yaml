@@ -66,7 +66,8 @@ services:
     networks: [paylink-net]
 
   # One-shot migration runner. Same image as the API, never started by `up`.
-  # Command runs the real migration command when a data source exists.
+  # Command runs the compiled production migration command
+  # (`migration:run:prod` -> typeorm migration:run -d dist/database/data-source.js).
   migrate:
     build:
       context: .
