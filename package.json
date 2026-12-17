@@ -47,7 +47,15 @@
     },
     "collectCoverageFrom": [
       "app.controller.ts",
-      "app.service.ts"
+      "app.service.ts",
+      "biller-integration/**/*.ts",
+      "callbacks/**/*.ts",
+      "notifications/**/*.ts",
+      "payments/**/*.ts",
+      "reconciliation/**/*.ts",
+      "wallets/**/*.ts",
+      "!**/*.spec.ts",
+      "!**/testing/**"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"

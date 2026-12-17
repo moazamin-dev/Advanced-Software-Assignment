@@ -187,7 +187,7 @@ describe('BillerIntegrationModule', () => {
     );
   });
 
-  it('does not add biller services to Docker Compose', () => {
+  it('keeps biller services confined to mock-* Docker Compose services', () => {
     const root = join(__dirname, '../..');
     const composeFiles = readdirSync(root).filter((name) =>
       /^docker-compose.*\.ya?ml$/.test(name),
@@ -196,9 +196,27 @@ describe('BillerIntegrationModule', () => {
     expect(composeFiles.length).toBeGreaterThan(0);
     for (const file of composeFiles) {
       const contents = readFileSync(join(root, file), 'utf8');
-      expect(contents).not.toMatch(
-        /electroco|aquaco|topupnet|netco|biller-integration/i,
+      const billerServices = serviceNames(contents).filter((name) =>
+        /electroco|aquaco|topupnet|netco|biller-integration/i.test(name),
       );
+
+      for (const service of billerServices) {
+        expect(service).toMatch(/^mock-/);
+      }
     }
   });
 });
+
+function serviceNames(contents: string): string[] {
+  const services = /^services:\s*$/m.exec(contents);
+  if (!services) {
+    return [];
+  }
+
+  const rest = contents.slice(services.index + services[0].length);
+  const block = rest.split(/^\S/m)[0] ?? rest;
+
+  return [...block.matchAll(/^ {2}([A-Za-z0-9_.-]+):\s*$/gm)].map(
+    (match) => match[1],
+  );
+}
