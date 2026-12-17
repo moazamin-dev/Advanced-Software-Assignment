@@ -8,4 +8,3 @@ backups/
 .candidate_image
 .good_image
 .DS_Store
-.env.example
