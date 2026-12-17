@@ -75,7 +75,10 @@ export class TopUpNetCallbackModule {
           ],
         },
       ],
-      exports: [TopUpNetCallbackService],
+      exports: [
+        TopUpNetCallbackService,
+        TopUpNetCallbackSignatureService,
+      ],
     };
   }
 }
