@@ -53,7 +53,9 @@ import { TypeOrmAuthRepository } from './typeorm-auth.repository';
     },
     {
       provide: PASSWORD_HASHER,
-      useClass: ScryptPasswordHasher,
+      // ScryptPasswordHasher's constructor takes optional plain params, not
+      // injectable providers; construct it explicitly with its defaults.
+      useFactory: () => new ScryptPasswordHasher(),
     },
     {
       provide: OTP_DELIVERY,
