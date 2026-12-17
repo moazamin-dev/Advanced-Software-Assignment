@@ -1,4 +1,4 @@
-﻿# PayLink - Advanced Software Assignment
+# PayLink - Advanced Software Assignment
 
 PayLink is a bill-payment and wallet backend. This repository contains the
 requirements/design artifacts and a runnable Docker/CI foundation (NestJS API,

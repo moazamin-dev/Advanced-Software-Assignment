@@ -1,4 +1,4 @@
-﻿# Production override (Docker Compose >= 2.24 for !override / !reset).
+# Production override (Docker Compose >= 2.24 for !override / !reset).
 #   docker compose -f docker-compose.yaml -f docker-compose.prod.yaml up -d
 name: paylink
 

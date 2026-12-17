@@ -101,7 +101,7 @@ jobs:
           host: ${{ secrets.STAGING_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.STAGING_SSH_KEY }}
-          source: "docker-compose.yaml,docker-compose.prod.yaml,docker-compose.deploy.yaml,deploy.sh"
+          source: "docker-compose.yaml,docker-compose.prod.yaml,docker-compose.deploy.yaml,deploy.sh,docker/mocks/billers/server.js"
           target: ${{ vars.DEPLOY_PATH }}
 
       - name: Deploy (by digest)
@@ -181,7 +181,7 @@ jobs:
           host: ${{ secrets.PRODUCTION_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.PRODUCTION_SSH_KEY }}
-          source: "docker-compose.yaml,docker-compose.prod.yaml,docker-compose.deploy.yaml,deploy.sh"
+          source: "docker-compose.yaml,docker-compose.prod.yaml,docker-compose.deploy.yaml,deploy.sh,docker/mocks/billers/server.js"
           target: ${{ vars.DEPLOY_PATH }}
 
       - name: Deploy (by digest)

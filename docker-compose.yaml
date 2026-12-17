@@ -1,4 +1,4 @@
-﻿name: paylink
+name: paylink
 
 x-app-env: &app-env
   TZ: Africa/Cairo

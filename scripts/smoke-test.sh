@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env bash
+#!/usr/bin/env bash
 # CI/local smoke test: verify the full required local stack is up.
 set -euo pipefail
 

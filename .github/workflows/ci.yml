@@ -1,4 +1,4 @@
-﻿name: CI
+name: CI
 
 # Build, lint, test and prove the Docker Compose stack starts and answers /health.
 on:
