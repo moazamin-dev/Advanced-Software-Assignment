@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Money } from '../../../common/money/money';
 import { cairoBusinessDate } from '../../../common/time/cairo';
@@ -172,6 +172,16 @@ export interface WalletGate {
   }): Promise<void>;
 }
 
+export const PAYMENT_QUOTE_GATE = Symbol('PAYMENT_QUOTE_GATE');
+export const PAYMENT_FRAUD_GATE = Symbol('PAYMENT_FRAUD_GATE');
+export const PAYMENT_IDEMPOTENCY_GATE = Symbol('PAYMENT_IDEMPOTENCY_GATE');
+export const PAYMENT_STORE = Symbol('PAYMENT_STORE');
+export const PAYMENT_WALLET_GATE = Symbol('PAYMENT_WALLET_GATE');
+export const PAYMENT_AUDIT_GATE = Symbol('PAYMENT_AUDIT_GATE');
+export const PAYMENT_BILLER_GATEWAY = Symbol('PAYMENT_BILLER_GATEWAY');
+export const PAYMENT_REQUERY_GATE = Symbol('PAYMENT_REQUERY_GATE');
+export const PAYMENT_NOTIFICATION_GATE = Symbol('PAYMENT_NOTIFICATION_GATE');
+
 export interface AuditGate {
   record(input: {
     type: 'REJECTED' | 'HOLD' | 'CAPTURE' | 'COMMISSION' | 'RELEASE' | 'COMPLETED' | 'UNKNOWN';
@@ -320,15 +330,15 @@ function paymentAmounts(payment: PaymentRecord): PaymentAmounts {
 @Injectable()
 export class PaymentOrchestrator {
   constructor(
-    private readonly quoteGate: QuoteGate,
-    private readonly fraudGate: FraudGate,
-    private readonly idempotencyGate: IdempotencyGate,
-    private readonly paymentStore: PaymentStore,
-    private readonly walletGate: WalletGate,
-    private readonly auditGate: AuditGate,
-    private readonly billerGateway: BillerPaymentGateway,
-    private readonly requeryGate: RequeryGate,
-    private readonly notificationGate: NotificationGate,
+    @Inject(PAYMENT_QUOTE_GATE) private readonly quoteGate: QuoteGate,
+    @Inject(PAYMENT_FRAUD_GATE) private readonly fraudGate: FraudGate,
+    @Inject(PAYMENT_IDEMPOTENCY_GATE) private readonly idempotencyGate: IdempotencyGate,
+    @Inject(PAYMENT_STORE) private readonly paymentStore: PaymentStore,
+    @Inject(PAYMENT_WALLET_GATE) private readonly walletGate: WalletGate,
+    @Inject(PAYMENT_AUDIT_GATE) private readonly auditGate: AuditGate,
+    @Inject(PAYMENT_BILLER_GATEWAY) private readonly billerGateway: BillerPaymentGateway,
+    @Inject(PAYMENT_REQUERY_GATE) private readonly requeryGate: RequeryGate,
+    @Inject(PAYMENT_NOTIFICATION_GATE) private readonly notificationGate: NotificationGate,
   ) {}
 
   async process(input: PayBillInput): Promise<PaymentProcessResult> {

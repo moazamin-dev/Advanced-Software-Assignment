@@ -17,7 +17,18 @@ import { PaymentRequestContextLoader } from './integration/payment-request-conte
 import { FraudCheckGate } from '../fraud/fraud-check.gate';
 import { AdapterBillerPaymentGateway } from './integration/adapter-biller-payment.gateway';
 import { NoopNotificationGate } from './integration/noop-notification.gate';
-import { PaymentOrchestrator } from './orchestration/payment-orchestration';
+import {
+  PAYMENT_AUDIT_GATE,
+  PAYMENT_BILLER_GATEWAY,
+  PAYMENT_FRAUD_GATE,
+  PAYMENT_IDEMPOTENCY_GATE,
+  PAYMENT_NOTIFICATION_GATE,
+  PAYMENT_QUOTE_GATE,
+  PAYMENT_REQUERY_GATE,
+  PAYMENT_STORE,
+  PAYMENT_WALLET_GATE,
+  PaymentOrchestrator,
+} from './orchestration/payment-orchestration';
 import { BillerCallbackEntity } from './entities/biller-callback.entity';
 import { IdempotencyKeyEntity } from './entities/idempotency-key.entity';
 import { PaymentEntity } from './entities/payment.entity';
@@ -62,6 +73,15 @@ import { PaymentsService } from './payments.service';
     AdapterBillerPaymentGateway,
     TypeOrmRequeryGate,
     NoopNotificationGate,
+    { provide: PAYMENT_QUOTE_GATE, useExisting: BillingQuoteGate },
+    { provide: PAYMENT_FRAUD_GATE, useExisting: FraudCheckGate },
+    { provide: PAYMENT_IDEMPOTENCY_GATE, useExisting: TypeOrmIdempotencyGate },
+    { provide: PAYMENT_STORE, useExisting: TypeOrmPaymentStore },
+    { provide: PAYMENT_WALLET_GATE, useExisting: LedgerWalletGate },
+    { provide: PAYMENT_AUDIT_GATE, useExisting: TypeOrmAuditGate },
+    { provide: PAYMENT_BILLER_GATEWAY, useExisting: AdapterBillerPaymentGateway },
+    { provide: PAYMENT_REQUERY_GATE, useExisting: TypeOrmRequeryGate },
+    { provide: PAYMENT_NOTIFICATION_GATE, useExisting: NoopNotificationGate },
     PaymentOrchestrator,
     PaymentRequestContextLoader,
     PaymentsService,
