@@ -11,8 +11,9 @@
     "lint": "eslint \"src/**/*.ts\"",
     "test": "jest",
     "test:cov": "jest --coverage",
-    "migration:run": "node -e \"console.log('Phase 1 skeleton: no schema migrations yet')\"",
-    "migration:run:prod": "node -e \"console.log('Phase 1 skeleton: no schema migrations yet')\""
+    "migration:run": "node scripts/run-migrations.js dev",
+    "migration:run:prod": "node scripts/run-migrations.js prod",
+    "smoke:stack": "bash scripts/smoke-test.sh http://127.0.0.1:3000"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",
