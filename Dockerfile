@@ -63,6 +63,7 @@ ENV NODE_ENV=production \
 COPY --chown=node:node --from=prod-deps /app/node_modules ./node_modules
 COPY --chown=node:node --from=build     /app/dist         ./dist
 COPY --chown=node:node package.json ./
+COPY --chown=node:node scripts/run-migrations.js ./scripts/run-migrations.js
 
 # Never run as root
 USER node
