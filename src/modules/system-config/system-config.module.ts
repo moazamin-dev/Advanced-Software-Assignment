@@ -1,6 +1,7 @@
 ﻿import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { RUNTIME_CONFIG_PORT, SYSTEM_CONFIG_REPOSITORY } from '../../common/contracts/tokens';
+import { SystemClock } from '../../common/clock/clock';
+import { CLOCK_PORT, RUNTIME_CONFIG_PORT, SYSTEM_CONFIG_REPOSITORY } from '../../common/contracts/tokens';
 import { AuditModule } from '../audit/audit.module';
 import { AdminReportsController } from './admin-reports.controller';
 import { SystemConfigurationEntity } from './entities/system-configuration.entity';
@@ -13,6 +14,8 @@ import { SystemConfigService } from './system-config.service';
   imports: [TypeOrmModule.forFeature([SystemConfigurationEntity]), AuditModule],
   controllers: [SystemConfigController, AdminReportsController],
   providers: [
+    SystemClock,
+    { provide: CLOCK_PORT, useExisting: SystemClock },
     SystemConfigRepository,
     { provide: SYSTEM_CONFIG_REPOSITORY, useExisting: SystemConfigRepository },
     SystemConfigService,

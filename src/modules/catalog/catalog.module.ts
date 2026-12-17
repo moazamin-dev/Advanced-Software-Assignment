@@ -1,6 +1,7 @@
 ﻿import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { CATALOG_QUERY_PORT, CATALOG_REPOSITORY } from '../../common/contracts/tokens';
+import { SystemClock } from '../../common/clock/clock';
+import { CATALOG_QUERY_PORT, CATALOG_REPOSITORY, CLOCK_PORT } from '../../common/contracts/tokens';
 import { AuditModule } from '../audit/audit.module';
 import { AdminCatalogController } from './admin-catalog.controller';
 import { CatalogController } from './catalog.controller';
@@ -15,6 +16,8 @@ import { PromotionEntity } from './entities/promotion.entity';
   imports: [TypeOrmModule.forFeature([BillerEntity, BillerServiceEntity, BillerInputFieldEntity, PromotionEntity]), AuditModule],
   controllers: [CatalogController, AdminCatalogController],
   providers: [
+    SystemClock,
+    { provide: CLOCK_PORT, useExisting: SystemClock },
     CatalogRepository,
     { provide: CATALOG_REPOSITORY, useExisting: CatalogRepository },
     CatalogService,
