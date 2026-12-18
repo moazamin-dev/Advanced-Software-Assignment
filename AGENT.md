@@ -6,9 +6,9 @@
 >
 > This applies to **you and every future agent**. Do not leave `AGENT.md` out of sync with the codebase. If a change makes a statement in this file false, fix it in the same task. Architectural change without an `AGENT.md` update is an incomplete task.
 
-**Repository state as of 2026-12-17:** merged `origin/main` (auth/accounts/wallets/ledger/catalog/admin/system-config/support/biller-integration/mock stack) with the Issue #27 billing slice (FR-7/FR-8/FR-16) and Issue #28 Phases A-C payment orchestration/persistence on branch `moaz`. The runtime HTTP API exposes the merged controller surface listed in §1.3. Active workers/timers, TopUpNet HMAC webhook execution, real SMS/push providers, settlement reconciliation workers and refund workflows remain **deferred/specification only**. See §2.6.
+**Repository state as of 2026-12-18:** branch `moaz` with the merged auth/accounts/wallets/ledger/catalog/admin/system-config/support/biller-integration/mock stack, the Issue #27 billing slice (FR-7/FR-8/FR-16), Issue #28 payment orchestration/persistence, and the Phase 2 runtime slice: real `src/biller-integration/` adapters wired into payments, the TopUpNet HMAC callback endpoint, notification/re-query/reconciliation workers whose durable state is in PostgreSQL (Redis is only a wake-up hint), and settlement reconciliation. The runtime HTTP API exposes the merged controller surface listed in §1.3 plus Swagger UI at `/docs` and the OpenAPI JSON at `/docs-json` (committed spec `docs/openapi.json`: 32 paths / 34 operations). Remaining gaps and target-only pieces are tracked in §2.4.
 
-**Source-of-truth precedence:** `docs/requirements.md` (business rules / acceptance criteria) -> `docs/design/*.puml` (target structure) -> `src/` (what actually runs today). When claims conflict, follow the higher source for intent, describe actual behavior from `src/`, and log the conflict in §2.6.
+**Source-of-truth precedence:** `docs/requirements.md` (business rules / acceptance criteria) -> `docs/design/*.puml` (target structure) -> `src/` (what actually runs today). When claims conflict, follow the higher source for intent, describe actual behavior from `src/`, and log the conflict in §2.4.
 
 ---
 
@@ -51,9 +51,10 @@ PayLink is an Egyptian bill-payment and digital-wallet backend. Customers and ag
 | Persistence | PostgreSQL 16 + TypeORM 0.3 / `pg` 8 | `src/database/`, migrations |
 | Money / XML | `decimal.js` + exact `Money` value object; `fast-xml-parser` | `src/common/money/`, `src/biller-integration/` |
 | Validation | `class-validator`/`class-transformer` DTOs + global `ValidationPipe`; env validation (custom `validateEnv` + legacy Joi schema) | `src/config/env.validation.ts`, `src/main.ts` |
-| Queue/Redis | Redis 7 in Compose (transient transport only); no Redis client/jobs yet | `docker-compose.yaml` |
-| Tests | Jest 30 + ts-jest (`roots: src + test/unit`, coverage over runtime TS) | `jest.config.js` |
-| Containers/CI | Docker multi-stage, Compose, GitHub Actions | `Dockerfile`, `.github/workflows/` |
+| API docs | `@nestjs/swagger` + `swagger-ui-express`: UI `/docs`, JSON `/docs-json`, generator `openapi:generate` | `src/main.ts`, `src/common/swagger/`, `scripts/generate-openapi.ts`, `docs/openapi.json` |
+| Queue/Redis | Redis 7 in Compose with `ioredis`; transport/wake-up hints only, durable schedules/notifications live in PostgreSQL | `src/modules/worker/`, `docker-compose.yaml` |
+| Tests | Jest 30 + ts-jest (`roots: src + test/unit`, coverage over runtime TS, thresholds 70/70/45/60 enforced) | `jest.config.js`, `scripts/coverage-domain.js` |
+| Containers/CI | Docker multi-stage, Compose, GitHub Actions + self-hosted local deploy | `Dockerfile`, `.github/workflows/`, `scripts/deploy-local.sh` |
 
 **Money:** EGP only, `DECIMAL(19,2)` in DB, bigint fixed-scale `Money` plus `decimal.js` transformer, rounding `HALF_UP`, never floating point. Both the #27/#28 API (`Money.parse/of/add/subtract/multiply/roundToCents/min/max/toCents`) and the main Decimal-facing API (`Money.from/add/sub/mul/pct/eq/gt/gte/lt/lte/negated/isZero/isNegative`) are supported.
 
@@ -61,14 +62,15 @@ PayLink is an Egyptian bill-payment and digital-wallet backend. Customers and ag
 
 | Area | State | Evidence |
 |---|---|---|
-| HTTP API | `GET /`, `GET /health`; auth `POST /auth/registration/otp`, `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`; accounts `PATCH /accounts/:id/verification`; wallet `GET /wallets/me`, `GET /wallets/me/history`, `POST /topups/card`, `POST /topups/agent-cash`; catalog `GET /catalog/billers`, admin catalog/promotion CRUD `/admin/...`; config/reports `GET/PATCH /admin/config/:key`, `GET /admin/reports/daily-totals`; support `GET /support/payments/:reference`, `POST /support/accounts/:id/block|unblock`; audit `GET /audit-logs`; billing `GET /billers`, `POST /quotes`; payments `POST /payments`; callbacks `POST /callbacks/topupnet` (public, HMAC); reconciliation `POST /reconciliation/settlements/:billerCode` (ADMIN/FINANCE_ANALYST) | `src/**/**/*.controller.ts` |
-| Bootstrap | Nest app with `ConfigModule` global (`configuration`, `validateEnv`), shutdown hooks, global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`, custom ValidationError), `HttpExceptionFilter`, `SerializationInterceptor`; listens on `API_PORT`/`port` default 3000 at `0.0.0.0` | `src/main.ts`, `src/app.module.ts` |
-| Modules | `DatabaseModule`, `AuditModule`, `AccountsModule`, `LedgerModule`, `IdempotencyModule`, `WalletsModule`, `AuthModule`, `CatalogModule`, `SystemConfigModule`, `SupportModule`, `BillerIntegrationModule.forRoot()`, `BillingModule`, `PaymentsModule` | `src/app.module.ts` |
+| HTTP API | `GET /`, `GET /health`; auth `POST /auth/registration/otp`, `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`; accounts `PATCH /accounts/:id/verification`; wallet `GET /wallets/me`, `GET /wallets/me/history`, `POST /topups/card`, `POST /topups/agent-cash`; catalog `GET /catalog/billers`, admin catalog/promotion CRUD `/admin/...`; config/reports `GET/PATCH /admin/config/:key`, `GET /admin/reports/daily-totals`; support `GET /support/payments/:reference`, `POST /support/accounts/:id/block|unblock`; audit `GET /audit-logs`; billing `GET /billers`, `POST /quotes`; payments `POST /payments`; callbacks `POST /callbacks/topupnet` (public, HMAC); reconciliation `POST /reconciliation/settlements/:billerCode` (ADMIN/FINANCE_ANALYST); docs `GET /docs` (Swagger UI), `GET /docs-json` (OpenAPI 3.0) | `src/**/**/*.controller.ts`, `src/main.ts` |
+| Bootstrap | Nest app with `ConfigModule` global (`configuration`, `validateEnv`), raw body enabled for callback HMAC, shutdown hooks, global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`, custom ValidationError), `HttpExceptionFilter`, `SerializationInterceptor`, Swagger setup; listens on `API_PORT`/`port` default 3000 at `0.0.0.0` | `src/main.ts`, `src/app.module.ts` |
+| Modules | `DatabaseModule`, `AuditModule`, `AccountsModule`, `LedgerModule`, `IdempotencyModule`, `WalletsModule`, `AuthModule`, `CatalogModule`, `SystemConfigModule`, `SupportModule`, `NotificationsModule`, `ReconciliationModule`, `CallbacksModule`, `WorkerModule`, `RedisModule`, `BillerIntegrationModule.forRootAsync()`, `BillingModule`, `PaymentsModule` | `src/app.module.ts` |
 | Auth/RBAC | Real OTP registration, scrypt password hashing, JWT access/refresh tokens with revocation, role guards; `TODO(auth)` markers remain only for legacy billing/payments placeholder actor/customer resolution | `src/modules/auth/`, `src/common/security/`, `src/modules/payments/`, `src/modules/billing/` |
 | Biller adapters | Two integration layers coexist: `src/biller-integration/` protocol adapters (ElectroCo signed REST, AquaCo SOAP, TopUpNet async REST, NetCo CSV) behind `BillerIntegrationModule`, plus legacy `src/integrations/billers/` factory + deterministic stubs used by Issue #27/#28 billing/payments (NetCo batch-safe) | `src/biller-integration/`, `src/integrations/billers/` |
 | Persistence | TypeORM entities for all implemented modules, migrations under `src/database/migrations/`; `synchronize: false`; ledger/audit append-only triggers; wallet balances derived only from ledger | `src/database/typeorm.config.ts`, migrations |
 | Mock billers | Compose services `mock-electroco`, `mock-aquaco`, `mock-topupnet`, `mock-netco` backed by `docker/mocks/billers/server.js` | `docker-compose.yaml`, `docker-compose.prod.yaml` |
-| Tests | 48 suites / 291 tests passing (`--ci --coverage --runInBand`); coverage 62.04% statements / 63.82% lines across runtime TS | `jest.config.js`, `src/**/*.spec.ts`, `test/unit/**` |
+| Background workers | `WorkerModule` runs a 5 s tick (enabled by `WORKER_ENABLED=true`, started by `src/worker.ts`): re-query schedules, notification retries, expired velocity-block release; Redis `paylink:requery:due` / `paylink:notifications:due` are hints rebuilt from PostgreSQL | `src/modules/worker/`, `src/worker.ts` |
+| Tests | 54 suites / 317 tests passing (`--ci --coverage --runInBand`); coverage 70.67% statements / 50.64% branches / 66.03% functions / 72.01% lines (Jest thresholds 70/70/45/60); domain gate 78.92% statements / 79.75% lines over 88 files | `jest.config.js`, `scripts/coverage-domain.js`, `src/**/*.spec.ts`, `test/unit/**` |
 
 ---
 
@@ -109,21 +111,25 @@ PayLink is an Egyptian bill-payment and digital-wallet backend. Customers and ag
 
 | # | Discrepancy | Evidence | Agent guidance |
 |---|---|---|---|
-| D1 | Diagrams describe full target; runtime implements merged domain but not background workers/webhook execution/reconciliation | `docs/design/*.puml` vs `src/` | Treat diagrams as target. Payment domain/persistence/API and biller protocol adapters exist; active timers, callback route execution, notification providers and settlement jobs remain deferred. |
-| D2 | Dependencies installed: Nest config/JWT/TypeORM, validation, `decimal.js`, `fast-xml-parser`, `dotenv`, `joi`; no Redis/queue client | `package.json` | Keep `package.json`, lockfile, `node_modules` and imports in sync. Add deps + update `AGENT.md` before implementing jobs. |
+| D1 | Diagrams describe the full target; runtime now implements the merged domain plus background workers, the TopUpNet callback and settlement reconciliation | `docs/design/*.puml` vs `src/` | Treat diagrams as target. Remaining target-only pieces: real SMS/push provider (console provider is the default), NetCo batch result ingestion. |
+| D2 | Dependencies installed: Nest config/JWT/TypeORM/Swagger, validation, `decimal.js`, `fast-xml-parser`, `dotenv`, `joi`, `ioredis` | `package.json` | Keep `package.json`, lockfile, `node_modules` and imports in sync. No external broker/queue client yet; Redis is transport only. |
 | D3 | Real TypeORM migrations exist for all implemented modules; Compose migration wrapper also remains | `src/database/migrations/`, `scripts/run-migrations.js` | Keep migrations backward compatible (expand/contract) and idempotent where they share tables across slices. |
-| D4 | Implemented tables: `accounts`, `wallets`, `ledger_entries`, `audit_logs`, `otp_challenges`, `auth_credentials`, `refresh_tokens`, `idempotency_keys`, `billers`, `biller_services`, `biller_input_fields`, `promotions`, `system_configurations`, plus payment-side `payments`, `payment_transitions`, `requery_schedules`, `biller_callbacks`, `bill_quotes` | `src/database/migrations/` | Remaining target-only tables: notifications, settlement files, reconciliation discrepancies (`FR-27` refunds deferred). Preserve append-only constraints and canonical columns. |
+| D4 | Implemented tables: `accounts`, `wallets`, `ledger_entries`, `audit_logs`, `otp_challenges`, `auth_credentials`, `refresh_tokens`, `idempotency_keys`, `billers`, `biller_services`, `biller_input_fields`, `promotions`, `system_configurations`, payment-side `payments`, `payment_transitions`, `requery_schedules`, `biller_callbacks`, `bill_quotes`, plus `notifications`, `settlement_files`, `reconciliation_discrepancies` | `src/database/migrations/` | Preserve append-only constraints and canonical columns. `FR-27` automated refunds beyond the release/refund flow remain target-only. |
 | D5 | NFR-11 mock billers present in Compose as biller-named `mock-*` services | `docker-compose.yaml`, `docker-compose.prod.yaml`, `docker/mocks/billers/server.js` | Keep mock services confined to Compose; production integration code stays in `src/biller-integration/`. |
 | D6 | Protocol conflict in diagrams; requirements authoritative: AquaCo SOAP/XML, ElectroCo v2 signed REST/piasters, TopUpNet async REST, NetCo CSV | `docs/design/use-case.puml` vs architecture docs | Follow requirements and `src/biller-integration/` contracts. |
 | D7 | Startup secret validation implemented via `ConfigModule.validate` + `validateEnv`; legacy Joi `envValidationSchema` retained for compatibility tests | `src/config/env.validation.ts`, `src/app.module.ts` | Never log secret values; `CHANGE_ME`/missing required secrets fail fast. |
 | D8 | Auth/RBAC/JWT is implemented for main modules; legacy billing/payment placeholders still use `TODO(auth)` actor/customer IDs | `src/modules/auth/`, `src/modules/billing/`, `src/modules/payments/` | Use authenticated principal where available; complete placeholder migration without breaking existing endpoints/tests. |
-| D9 | TopUpNet HMAC callback endpoint execution not yet implemented; callback entity + HMAC helper exist | `src/modules/payments/entities/biller-callback.entity.ts`, `src/biller-integration/shared/signing/` | Verify `X-Signature` against raw body, `401` invalid, dedup `200`, unknown `404` before exposing webhook. |
-| D10 | Active workers/timers are deferred; schedules persist in PG `requery_schedules` and account blocks in `accounts.blocked_until` | `src/modules/payments/persistence/typeorm-requery.gate.ts`, `src/modules/fraud/fraud-check.gate.ts` | Keep schedule/block state restart-safe in PG; Redis only transports work. |
-| D11 | Notification providers are `NoopNotificationGate`; retry timings target-only | `src/modules/payments/integration/noop-notification.gate.ts` | Provider outage must never change payment state. |
-| D12 | CI still does not run the 8 hard cases, load tests or reconciliation tests; coverage is below the NFR-6 70% domain coverage target across all runtime files | `.github/workflows/ci.yml`, coverage summary | Add hard-case and threshold coverage in CI when those features land; do not claim NFR-6/CI full coverage yet. |
+| D9 | TopUpNet HMAC callback endpoint implemented (`POST /callbacks/topupnet`, raw body, `X-Signature`) | `src/modules/callbacks/`, `src/main.ts` | Keep `rawBody: true`; invalid -> 401 + audit, duplicate -> 200 no-op, unknown -> 404, conflict with a final state -> discrepancy/audit without mutation. |
+| D10 | Active workers implemented: re-query, notifications and velocity expiry run on a 5 s tick; schedules persist in PG `requery_schedules`, notifications in `notifications`, blocks in `accounts.blocked_until` | `src/modules/worker/`, `src/modules/payments/persistence/typeorm-requery.gate.ts`, `src/modules/fraud/fraud-check.gate.ts` | Keep schedule/block state restart-safe in PG; Redis only transports wake-up hints and must be rebuildable. |
+| D11 | Notification pipeline implemented with a console provider by default, persisted retries (10 s/45 s/150 s) and `PENDING`/`SENT`/`UNDELIVERED`; a real SMS/push provider plugs into `NOTIFICATION_PROVIDER` | `src/modules/notifications/` | Provider outage must never change payment state. |
+| D12 | CI now runs the hard-case suites with the full test run and enforces Jest coverage thresholds plus the domain coverage gate; load tests are still absent | `.github/workflows/ci.yml`, `jest.config.js`, `scripts/coverage-domain.js` | Add load/resilience automation before claiming performance NFRs; do not weaken thresholds to pass. |
 | D13 | Local Node version may differ from container Node 22 | workspace vs `Dockerfile`, `package.json` | Use Node 22 for parity. |
 | D14 | Duplicate diagram copies exist under `stitch/stitch/` | file listing | Treat `docs/design/` as canonical. |
-| D15 | Reconciliation pipeline/reporting is target-only; daily totals report endpoint exists | `src/modules/system-config/`, docs | Never auto-fix discrepancies; `Unknown` refund only after confirmed non-receipt. |
+| D15 | Reconciliation pipeline implemented (settlement import, duplicate-file no-op, discrepancy flagging, UNKNOWN resolution); daily totals report endpoint exists | `src/modules/reconciliation/`, `src/modules/system-config/` | Never auto-fix discrepancies; `Unknown` refund only after confirmed non-receipt. |
+
+**Done in this slice:** OpenAPI/Swagger, ADRs, the ElectroCo v2 proof, the hard-case suites, coverage thresholds and the local CD script/workflow.
+
+**Open follow-ups:** README two-command clean run, Phase 2 prompt log, 5-pattern catalogue, deployment comparison, final `Report.md` / PDF export, 8-minute demo video, registering/running the `[self-hosted, paylink-local]` runner, and the `final` tag/push.
 
 ---
 
@@ -134,7 +140,7 @@ PayLink is an Egyptian bill-payment and digital-wallet backend. Customers and ag
 ```text
 .
 ├── src/
-│   ├── main.ts                  # bootstrap: validate env, shutdown hooks, ValidationPipe, filter, interceptor, API_PORT
+│   ├── main.ts                  # bootstrap: validate env, raw body, shutdown hooks, ValidationPipe, filter, interceptor, Swagger, API_PORT
 │   ├── app.module.ts            # ConfigModule + DatabaseModule + all feature modules + filter/interceptor
 │   ├── app.controller.ts        # GET / and GET /health
 │   ├── app.service.ts
@@ -146,6 +152,7 @@ PayLink is an Egyptian bill-payment and digital-wallet backend. Customers and ag
 │   │   ├── clock/               # ClockPort SystemClock
 │   │   ├── errors/              # domain errors + HttpExceptionFilter
 │   │   ├── http/                # SerializationInterceptor
+│   │   ├── swagger/             # ApiPaylinkEndpoint decorator + shared error/envelope DTOs
 │   │   ├── pagination/ security/ validation/
 │   ├── database/
 │   │   ├── data-source.ts       # TypeORM CLI DataSource (configuration -> buildDataSourceOptions)
@@ -167,13 +174,17 @@ PayLink is an Egyptian bill-payment and digital-wallet backend. Customers and ag
 │   │   ├── support/             # payment lookup + account block/unblock
 │   │   ├── billing/             # #27 fees, promotions, quotes, billers endpoint/service
 │   │   ├── payments/            # #28 state machine, idempotency, fraud orchestration, persistence, POST /payments
-│   │   └── fraud/               # fraud chain + persistence gate
+│   │   ├── fraud/               # fraud chain + persistence gate
+│   │   ├── notifications/       # notification rows, retry/backoff, provider port + console provider
+│   │   ├── reconciliation/      # settlement import, discrepancies, UNKNOWN resolution
+│   │   ├── callbacks/           # TopUpNet HMAC callback controller
+│   │   └── worker/              # Redis hints, re-query worker, 5 s background tick
 │   └── cli/bootstrap-admin.ts
 ├── docker/mocks/billers/server.js
-├── scripts/run-migrations.js, scripts/smoke-test.sh
-├── test/setup/jest.setup.ts, test/support/test-support.ts, test/unit/...
-├── docs/ (requirements.md, design/*.puml, Report.*)
-├── .github/workflows/ci.yml, cd.yml
+├── scripts/run-migrations.js, scripts/smoke-test.sh, scripts/generate-openapi.ts, scripts/coverage-domain.js, scripts/deploy-local.sh
+├── test/setup/jest.setup.ts, test/support/test-support.ts, test/unit/{hard-cases,delegation,...}
+├── docs/ (requirements.md, design/*.puml, adr/, openapi.json, electroco-v2-proof.md, quality-analysis.md, event-driven-evolution.md, testing-evidence.md, deployment.md, Report.*)
+├── .github/workflows/ci.yml, cd.yml, deploy-local.yml
 ├── Dockerfile, docker-compose*.yaml, deploy.sh
 ├── package.json, package-lock.json, jest.config.js, tsconfig*.json
 └── AGENT.md
@@ -229,7 +240,7 @@ stateDiagram-v2
 5. Atomic hold: lock wallet, verify sufficient ledger-derived available balance, append `HOLD` ledger legs, consume principal daily limit via payments, audit, transition to `FundsHeld`.
 6. Transition `FundsHeld -> SentToBiller`; NetCo remains `FundsHeld` until batch.
 7. Biller adapter pay call with 10 s timeout: success -> `Completed` + `CAPTURE` + 40% `COMMISSION` + audit; refusal -> `Failed` then `Refunded` + `RELEASE` + notify; timeout/malformed -> `Unknown` + persisted 1/5/15-minute `requery_schedules`, `202 Sent / Processing`.
-8. Cache result under idempotency key; notification is no-op port currently.
+8. Cache result under idempotency key; enqueue customer/agent notifications (the worker delivers them with retries).
 
 ### 4.4 Wallet & Ledger Rules
 
@@ -255,16 +266,17 @@ Fees are evaluated at payment time; failures refund principal + fee with no comm
 
 ### 4.6 Fraud & Limits
 
-- Velocity: >5 distinct `Initiated` requests / 60 s -> 6th rejected and 10-minute account block; agent traffic exempt; timer execution deferred.
+- Velocity: >5 distinct `Initiated` requests / 60 s -> 6th rejected and 10-minute account block; agent traffic exempt; expired blocks are released by the worker tick.
 - Single payment 5.00-10,000.00; daily principal Basic 5,000 / Verified 30,000; daily top-ups Basic 30,000 / Verified 100,000.
 - Consumption/restoration derived from immutable payment rows (not mutable counters); fees excluded.
 
-### 4.7 Background Jobs & Callbacks (deferred portions)
+### 4.7 Background Jobs & Callbacks
 
-- Re-query schedules at 1/5/15 min are persisted on `Unknown` and cancelled on completion/refund; worker execution deferred.
-- TopUpNet-only callback endpoint HMAC verification (`X-Signature`, raw body) deferred; invalid -> 401, duplicate -> 200 no-op, unknown -> 404, valid resolves Unknown -> Completed or Failed -> Refunded.
-- Notification retry 10 s/45 s/2.5 min deferred; no-op notification port wired.
-- NetCo batch CSV upload/result and nightly reconciliation deferred.
+- `src/worker.ts` starts an application context with `WORKER_ENABLED=true`; `WorkerModule` ticks every 5 s. Redis keys `paylink:requery:due` / `paylink:notifications:due` are wake-up hints rebuilt from PostgreSQL on startup.
+- Re-query schedules at 1/5/15 min are persisted on `Unknown` and cancelled on completion/refund; `RequeryWorkerService` queries the biller and resolves `Unknown -> Completed` (capture + commission) or `Unknown -> Failed -> Refunded` (release).
+- TopUpNet-only callback `POST /callbacks/topupnet`: raw-body `X-Signature` HMAC-SHA256; invalid -> 401 + security audit, duplicate -> 200 no-op, unknown reference -> 404, valid resolves `Unknown -> Completed` or `Failed -> Refunded`; a status conflicting with an already-final payment is recorded as a discrepancy/audit and never mutates the final state.
+- Notification retries 10 s/45 s/150 s with `PENDING`/`SENT`/`UNDELIVERED`; the default provider is `ConsoleNotificationProvider`, replaceable through `NOTIFICATION_PROVIDER`.
+- Settlement reconciliation resolves leftover `Unknown` rows by Cairo business date and flags mismatches; NetCo batch result ingestion remains target-only.
 
 ### 4.8 Audit
 
@@ -285,21 +297,22 @@ Append-only, same transaction as money/admin action; denied attempts separate; n
 ### 5.2 Testing Requirements
 
 - `jest.config.js`: roots `src` and `test/unit`, `testMatch: **/*.spec.ts`, `@app/*` -> `src/*`, setup `test/setup/jest.setup.ts`.
-- Coverage `collectCoverageFrom`: `src/**/*.ts` excluding specs, `main.ts`, `database/migrations/**`.
-- Current local result: 49 suites / 292 tests passing; coverage 66.29% statements / 67.71% lines.
-- NFR-6 target >=70% domain coverage and 8 hard-case automated tests; CI currently lint/build/test/compose smoke. Add hard-case/integration tests as features complete; do not claim full NFR coverage yet.
+- Coverage `collectCoverageFrom`: `src/**/*.ts` excluding specs, `main.ts`, `database/migrations/**`; enforced global thresholds statements 70 / lines 70 / branches 45 / functions 60.
+- Current local result: 54 suites / 317 tests passing; coverage 70.67% statements / 50.64% branches / 66.03% functions / 72.01% lines.
+- NFR-6 domain gate: `npm run coverage:domain` (`scripts/coverage-domain.js`) reports 78.92% statements / 79.75% lines over 88 domain files and fails below 70. Hard cases live in `test/unit/hard-cases/`; CI runs the full suite with coverage and the domain gate.
 
 ### 5.3 Configuration & Secrets
 
 - Copy `.env.example` -> `.env`; `CHANGE_ME` placeholders must be replaced; never commit `.env`.
 - Required env validated by `validateEnv`: DB fields, `CARD_TEST_PANS` (>=2), `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`; placeholder secrets rejected; `BUSINESS_TIMEZONE` defaults `Africa/Cairo` and validated.
-- Biller/HTTP/mock settings from `.env.example`; Compose overrides DB host and injects service URLs/timezones.
+- Biller/HTTP/mock settings from `.env.example`; Compose overrides DB host and injects service URLs/timezones. TopUpNet callback verification uses `BILLER_CALLBACK_HMAC_SECRET`; ElectroCo signing uses `ELECTROCO_HMAC_SECRET`; `WORKER_ENABLED=true` starts the background tick.
 - Runtime config in `system_configurations`; core rules static.
 
 ### 5.4 Git / CI Discipline
 
-- CI gate: `npm ci -> lint -> build -> test --coverage`, production image build, compose config, stack smoke, `/health`.
-- CD parked (`workflow_dispatch`); do not assume automatic deploys. Dependabot updates npm/Docker/Compose/Actions weekly.
+- CI gate: `npm ci -> lint -> build -> test --coverage (thresholds) -> coverage:domain`, production image build, compose config, stack smoke, `/health`.
+- CD: hosted `.github/workflows/cd.yml` stays manual (`workflow_dispatch`) until GHCR/server secrets are configured; local deployment runs on push to `main` through `.github/workflows/deploy-local.yml` (self-hosted `[self-hosted, paylink-local]` runner) or manually via `bash scripts/deploy-local.sh`. Rollback is automatic on failed health check; the schema is not rolled back.
+- Dependabot updates npm/Docker/Compose/Actions weekly.
 - Branch workflow: do not push until explicitly approved with target branch.
 
 ---
@@ -313,9 +326,12 @@ npm ci
 npm run lint
 npm run build
 npm test -- --ci --coverage --runInBand
+npm run coverage:domain   # domain coverage gate (needs the coverage output above)
+npm run openapi:generate  # regenerate docs/openapi.json after controller/DTO changes
 cp .env.example .env     # set DB_PASSWORD / JWT secrets / biller keys
 npm run migration:run    # TypeORM CLI via src/database/data-source.ts
 npm run start:dev        # Nest watch; API_PORT default 3000
+npm run start:worker     # background tick (WORKER_ENABLED=true)
 npm run build && npm run start:prod
 ```
 
@@ -327,11 +343,12 @@ API surfaces: see §1.3. `TODO(auth)` placeholder payer/customer IDs remain for 
 ```bash
 cp .env.example .env
 docker compose up -d --build --wait
+docker compose --profile migrate run --rm --build migrate   # fresh DB / schema changes
 curl http://localhost:3000/health
 docker compose down -v
 ```
 
-Services: `api`, `migrate` (profile `migrate`), `postgres` 16, `redis` 7, `mock-electroco`, `mock-aquaco`, `mock-topupnet`, `mock-netco`. Migration runner: `docker compose run --rm migrate` (`node scripts/run-migrations.js prod`).
+Services: `api`, `worker`, `migrate` (profile `migrate`), `postgres` 16, `redis` 7, `mock-electroco`, `mock-aquaco`, `mock-topupnet`, `mock-netco`. Migration runner: `docker compose --profile migrate run --rm migrate` (`node scripts/run-migrations.js prod`). `postgres`/`redis` are the only dependencies of `api`/`worker`; migrations are profile-gated so run them explicitly on a fresh database. Swagger UI: `http://localhost:3000/docs`.
 
 ### 6.3 Production / Server
 
@@ -339,7 +356,7 @@ Production image uses non-root `node`, `tini`, healthcheck, resource limits; Com
 
 ### 6.4 CI/CD Commands (reference)
 
-CI `.github/workflows/ci.yml` active on push/PR; CD `.github/workflows/cd.yml` manual only.
+CI `.github/workflows/ci.yml` runs on push/PR with coverage thresholds and the domain gate. Hosted CD `.github/workflows/cd.yml` is manual (`workflow_dispatch`). Local CD `.github/workflows/deploy-local.yml` runs on push to `main` on a self-hosted runner; the equivalent manual command is `bash scripts/deploy-local.sh` (build -> migrate -> health gate -> automatic image rollback). Full runbook: `docs/deployment.md`.
 
 ---
 
@@ -355,9 +372,10 @@ CI `.github/workflows/ci.yml` active on push/PR; CD `.github/workflows/cd.yml` m
 8. **Cairo business day:** limits/promotions/daily totals use `Africa/Cairo`.
 9. **Deploy/rollback:** dump before migrations; migrations must remain backward compatible; preserve Compose override semantics.
 10. **Security:** never expose inspector publicly; never log secrets/PANs; never commit `.env`; keep Redis `noeviction`.
-11. **CI/CD:** CD intentionally parked; enabling requires secrets/environments + AGENT.md update.
+11. **CI/CD:** hosted CD stays manual until secrets/environments are configured; local deploy on `main` must keep the health gate and automatic image rollback. Never bypass the pre-migration dump on the server path.
 12. **Schema sharing:** billing/catalog and payment/API idempotency entities are intentionally unified; keep one canonical TypeORM mapping per table and keep migration compatibility patches (`IF NOT EXISTS` / additive columns) aligned.
 13. **Diagrams:** `docs/design/` canonical; do not silently edit `stitch/stitch/` copies.
+14. **OpenAPI:** regenerate `docs/openapi.json` with `npm run openapi:generate` whenever a controller, route or request DTO changes; `/docs` and `/docs-json` must stay in sync with the API.
 
 ---
 
@@ -367,6 +385,7 @@ Append a new row for every architectural/dependency/API/schema/directory/workflo
 
 | Date (UTC) | Agent / Author | Change | Files |
 |---|---|---|---|
+| 2026-12-18 | OpenCode | Completed Phase 2 steps 1-5 (assignment items #4/#5/#7/#8). Added OpenAPI/Swagger documentation for the full controller surface (UI `/docs`, JSON `/docs-json`, 32 paths / 34 operations, generated and committed spec) with reusable decorators and DTO annotations. Added hard-case suites (timeout -> `UNKNOWN` with funds held, refusal -> refund + notification, duplicate payment replay, add-biller isolation, concurrent holds, SMS outage retries, conflicting callback, settlement mismatch/duplicate) and delegation/worker suites, with enforced Jest thresholds (70/70/45/60) and a 70% domain coverage gate. Added 11 ADRs, quality analysis, event-driven evolution, testing evidence and ElectroCo v2 isolation proof (17 adapter tests; no ElectroCo reference in core payment/ledger code). Added push-to-main local deployment on a self-hosted runner with health gate and automatic image rollback, plus a CI domain-coverage step. Verification: `npm run lint`, `npm run build`, `npm test -- --ci --coverage --runInBand` (54 suites / 317 tests; 70.67% statements / 50.64% branches / 66.03% functions / 72.01% lines), `npm run coverage:domain` (78.92% statements / 79.75% lines, 88 files), `docker compose config --quiet`. Nothing committed, tagged or pushed. | `src/main.ts`, `src/common/swagger/`, `src/**/*.controller.ts`, `src/**/dto/*.ts`, `scripts/generate-openapi.ts`, `scripts/coverage-domain.js`, `scripts/deploy-local.sh`, `docs/openapi.json`, `docs/adr/`, `docs/{electroco-v2-proof,quality-analysis,event-driven-evolution,testing-evidence,deployment}.md`, `test/unit/{hard-cases,delegation}/`, `jest.config.js`, `.github/workflows/{ci,deploy-local}.yml`, `package.json`, `AGENT.md` |
 | 2026-12-17 | OpenCode | Fixed full-stack Docker/Compose startup and runtime payment wiring: injected symbol tokens into `PaymentOrchestrator` with `useExisting` mappings in `PaymentsModule`, added module-metadata DI regression test, and added `.gitattributes` (`*.sh` LF) so smoke scripts run on Windows. Verified production image build, `docker compose config`, fresh Compose wait with all services healthy, smoke script, full migrations on fresh DB and main-only upgrade path, plus live auth/card top-up/quote/payment/ledger/idempotency replay flow. Final checks: lint, build, 49 suites / 292 tests, coverage 66.29% statements / 67.71% lines. Nothing pushed. | `src/modules/payments/orchestration/payment-orchestration.ts`, `src/modules/payments/payments.module.ts`, `src/modules/payments/payments.module.di.spec.ts`, `.gitattributes`, `AGENT.md` |
 | 2026-12-17 | OpenCode | Merged `origin/main` (`c22b2fe`) into `moaz`: merged package deps/scripts and lockfile, combined `AppModule`/bootstrap config and validation APIs, unified `Money` APIs, canonicalized shared entities (Account/Wallet/AuditLog/LedgerEntry/IdempotencyKey) and entity re-exports, preserved both billing-stub and protocol biller integration stacks. Reconciled overlapping migrations to canonical main schema plus additive payment tables/columns/triggers (`payment_id`, `idempotency_keys.created_at`, widened idempotency status check) and made main migrations `IF NOT EXISTS`/trigger-recreate safe. Verification: lint, build, 48 suites / 291 tests, coverage 62.04% statements / 63.82% lines. Nothing pushed. | `package.json`, `package-lock.json`, `jest.config.js`, `src/app.module.ts`, `src/main.ts`, `src/config/env.validation.ts`, `src/common/money/money.ts`, `src/database/typeorm.config.ts`, `src/database/data-source.ts`, `src/database/migrations/*`, `src/modules/{accounts,audit,billing,idempotency,ledger,payments,wallets}`, `AGENT.md` |
 | 2026-12-17 | OpenCode | Fixed full-stack Docker startup: `AuthModule` constructs `ScryptPasswordHasher` via factory; provided `SystemClock`/`CLOCK_PORT` in Catalog/SystemConfig/Ledger modules and imported AccountsModule into LedgerModule. Verified image build, Compose wait, smoke, migrations, lint/build and 192 unit tests at that integration point. | `src/modules/auth/auth.module.ts`, `src/modules/catalog/catalog.module.ts`, `src/modules/system-config/system-config.module.ts`, `src/modules/ledger/ledger.module.ts` |
