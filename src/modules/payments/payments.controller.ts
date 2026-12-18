@@ -1,4 +1,4 @@
-import {
+﻿import {
   BadRequestException,
   Body,
   ConflictException,
@@ -10,9 +10,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { HttpStatus } from '@nestjs/common';
+import { ApiBody, ApiHeader, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Role } from '../../common/contracts/enums';
 import { AuthenticatedActor } from '../../common/contracts/views';
 import { CurrentActor, Roles } from '../../common/security/security';
+import { ApiPaylinkEndpoint } from '../../common/swagger/api-paylink-endpoint';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PaymentAccountNotFoundError } from './integration/payment-request-context.loader';
 import {
@@ -35,12 +37,27 @@ export function httpStatusForPaymentResult(status: PaymentProcessStatus): number
   return HttpStatus.OK;
 }
 
+@ApiTags('Payments')
 @Controller()
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
   @Post('payments')
   @Roles(Role.CUSTOMER, Role.AGENT)
+  @ApiPaylinkEndpoint({
+    summary: 'Pay a quote',
+    description:
+      'Executes a payment for a previously created quote. Requires Idempotency-Key (header preferred; body fallback accepted). Payer is the authenticated actor. ' +
+      'Status semantics: 200 for final success states, 202 for UNKNOWN/FUNDS_HELD (async resolution via TopUpNet callback/reconciliation), 422 for REJECTED. ' +
+      'Amounts are EGP exact decimals; business date is Cairo-based. Duplicate in-progress/quote conflicts return 409.',
+    auth: { bearer: true, roles: ['CUSTOMER', 'AGENT'] },
+    errors: [400, 401, 403, 404, 409, 422],
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'Unique key for safe payment retries. Header is canonical; body fallback may be accepted.' })
+  @ApiBody({ type: CreatePaymentDto })
+  @ApiResponse({ status: 200, description: 'Payment completed/failed-final as returned by orchestrator (see response status field).' })
+  @ApiResponse({ status: 202, description: 'Payment is UNKNOWN or FUNDS_HELD and may be resolved asynchronously by callback/reconciliation.' })
+  @ApiResponse({ status: 422, description: 'Payment rejected (e.g. biller refused).' })
   async pay(
     @Body() dto: CreatePaymentDto,
     @Headers('idempotency-key') idempotencyHeader?: string,
