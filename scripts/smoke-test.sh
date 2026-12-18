@@ -3,7 +3,7 @@
 set -euo pipefail
 
 base_url="${1:-http://127.0.0.1:3000}"
-mock_ports=(18081 18082 18083 18084)
+mock_ports=(18081 18082 18083 18084 18085)
 
 echo "Checking API health at ${base_url}/health ..."
 for i in $(seq 1 24); do

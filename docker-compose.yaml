@@ -6,6 +6,8 @@ x-app-env: &app-env
   DB_PORT: 5432
   REDIS_HOST: redis
   REDIS_PORT: 6379
+  SMS_GATEWAY_URL: ${SMS_GATEWAY_URL:-http://mock-sms:8080}
+  NOTIFICATION_RETRY_DELAYS_SECONDS: ${NOTIFICATION_RETRY_DELAYS_SECONDS:-10,45,150}
 
 x-mock-biller: &mock-biller
   image: node:22.23.5-alpine3.23
@@ -63,6 +65,8 @@ services:
         condition: service_healthy
       mock-netco:
         condition: service_healthy
+      mock-sms:
+        condition: service_healthy
     networks: [paylink-net]
 
   worker:
@@ -87,6 +91,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      mock-sms:
         condition: service_healthy
     networks: [paylink-net]
     restart: unless-stopped
@@ -179,6 +185,23 @@ services:
       PORT: 8080
     ports:
       - "127.0.0.1:${MOCK_NETCO_PORT:-18084}:8080"
+
+  mock-sms:
+    image: node:22.23.5-alpine3.23
+    working_dir: /srv
+    command: ["node", "server.js"]
+    volumes:
+      - ./docker/mocks/sms/server.js:/srv/server.js:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    ports:
+      - "127.0.0.1:${MOCK_SMS_PORT:-18085}:8080"
+    networks: [paylink-net]
 
 volumes:
   postgres_data:

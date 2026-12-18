@@ -10,14 +10,21 @@ import { EventBus } from '../worker/event-bus';
 
 export const NOTIFICATION_RETRY_DELAYS_SECONDS = [10, 45, 150] as const; // then give up
 
-function nextDelaySeconds(attemptCount: number): number | null {
-  return NOTIFICATION_RETRY_DELAYS_SECONDS[attemptCount - 1] ?? null;
+function configuredRetryDelays(): readonly number[] {
+  const raw = process.env.NOTIFICATION_RETRY_DELAYS_SECONDS;
+  if (!raw) return NOTIFICATION_RETRY_DELAYS_SECONDS;
+  const delays = raw
+    .split(',')
+    .map((value) => Number(value.trim()))
+    .filter((value) => Number.isFinite(value) && value >= 0);
+  return delays.length > 0 ? delays : NOTIFICATION_RETRY_DELAYS_SECONDS;
 }
 
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
   private readonly provider: NotificationProvider;
+  private readonly retryDelaysSeconds = configuredRetryDelays();
 
   constructor(
     private readonly dataSource: DataSource,
@@ -99,7 +106,7 @@ export class NotificationsService {
       await this.notifications.save(row);
     } catch (err) {
       const attempts = row.attemptCount + 1;
-      const delay = nextDelaySeconds(attempts);
+      const delay = this.retryDelaysSeconds[attempts - 1] ?? null;
       row.attemptCount = attempts;
       row.lastError = err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500);
       row.updatedAt = new Date();
