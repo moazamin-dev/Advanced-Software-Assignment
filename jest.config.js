@@ -17,5 +17,14 @@ module.exports = {
     '!src/database/migrations/**',
   ],
   coverageDirectory: './coverage',
+  coverageReporters: ['text-summary', 'text', 'lcov', 'json'],
+  coverageThreshold: {
+    global: {
+      statements: 70,
+      lines: 70,
+      branches: 45,
+      functions: 60,
+    },
+  },
   testEnvironment: 'node',
 };

@@ -1,8 +1,10 @@
-import { createHmac, timingSafeEqual } from 'crypto';
+﻿import { createHmac, timingSafeEqual } from 'crypto';
 import { Controller, Headers, HttpCode, Logger, Post, Req, UnauthorizedException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ApiHeader, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
 import { Public } from '../../common/security/security';
+import { ApiPaylinkEndpoint } from '../../common/swagger/api-paylink-endpoint';
 import { PaymentEntity } from '../payments/entities/payment.entity';
 import { BillerCallbackEntity } from '../payments/entities/biller-callback.entity';
 import { PaymentState } from '../payments/state/payment-state';
@@ -16,6 +18,7 @@ import { AuditLogEntity } from '../audit/entities/audit-log.entity';
 
 interface RawBodyRequest { rawBody?: Buffer; body?: any; }
 
+@ApiTags('Callbacks')
 @Controller('callbacks')
 export class BillerCallbacksController {
   private readonly logger = new Logger(BillerCallbacksController.name);
@@ -29,6 +32,19 @@ export class BillerCallbacksController {
   @Public()
   @Post('topupnet')
   @HttpCode(200)
+  @ApiPaylinkEndpoint({
+    summary: 'TopUpNet async payment callback (webhook)',
+    description:
+      'Public webhook endpoint called by TopUpNet to report final async payment outcome. ' +
+      'Security/integrity: verifies HMAC-SHA256 signature from the X-Signature header over the RAW request body (rawBody). Invalid/missing signature is rejected (401) and audited. ' +
+      'Idempotency/dedup: duplicate callbacks for the same paymentRef are safely ignored (200 ok=true, deduped=true) and do not double-post ledger effects. ' +
+      'State handling: only UNKNOWN payments are resolved by callback; if a callback conflicts with an already-final payment state, the system records a discrepancy/audit conflict and returns deduped without mutating the final state. ' +
+      'Unknown payment references return 404.',
+    auth: 'public',
+    errors: [401, 404],
+  })
+  @ApiHeader({ name: 'X-Signature', required: true, description: 'Hex HMAC-SHA256 signature of the raw request body using the TopUpNet callback secret.' })
+  @ApiOkResponse({ description: 'Callback accepted (or safely deduped/conflict-recorded).', schema: { type: 'object', properties: { ok: { type: 'boolean', example: true }, deduped: { type: 'boolean', example: false } }, required: ['ok', 'deduped'] } })
   async topupNet(@Req() req: RawBodyRequest, @Headers() headers: Record<string, string | string[] | undefined>) {
     const raw = req.rawBody?.toString('utf8') ?? (typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {}));
     const secret = this.config.get<string>('billerCallback.hmacSecret') ?? process.env.BILLER_CALLBACK_HMAC_SECRET ?? '';

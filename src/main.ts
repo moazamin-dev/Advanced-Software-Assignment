@@ -2,9 +2,11 @@ import 'reflect-metadata';
 import { ValidationError as ClassValidatorError, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ValidationError } from './common/errors/errors';
 import { SerializationInterceptor } from './common/http/serialization.interceptor';
+import { PAYLINK_BEARER_AUTH } from './common/swagger/api-paylink-endpoint';
 
 function flattenValidationErrors(
   errors: ClassValidatorError[],
@@ -25,6 +27,47 @@ function flattenValidationErrors(
   return details;
 }
 
+export function buildOpenApiDocument(app: Parameters<typeof SwaggerModule.createDocument>[0]) {
+  const config = new DocumentBuilder()
+    .setTitle('PayLink API')
+    .setVersion(process.env.npm_package_version ?? '0.1.0')
+    .setDescription(
+      [
+        'PayLink backend API (accounts, wallets, quotes, payments, reconciliation, and admin operations).',
+        '',
+        'Business rules reflected by the API:',
+        '- Money values use EGP with exact decimal semantics (no floating-point rounding in domain logic).',
+        '- Business dates are calculated in Africa/Cairo (Cairo business date / Cairo day).',
+        '- Authentication uses bearer JWT access tokens; role-based authorization applies to protected routes.',
+        '- TopUpNet callback flow is asynchronous: a payment may return UNKNOWN/FUNDS_HELD, TopUpNet later calls the callback, and settlement reconciliation can resolve unknown outcomes.',
+        '- Callback integrity uses the raw request body and HMAC-SHA256 signature (X-Signature).',
+      ].join('\n'),
+    )
+    .addBearerAuth(
+      {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description: 'JWT access token. Use: Bearer <accessToken>.',
+      },
+      PAYLINK_BEARER_AUTH,
+    )
+    .build();
+
+  return SwaggerModule.createDocument(app, config);
+}
+
+export function setupSwagger(app: Parameters<typeof SwaggerModule.setup>[1]): void {
+  const document = buildOpenApiDocument(app);
+  SwaggerModule.setup('docs', app, document, {
+    jsonDocumentUrl: 'docs-json',
+    swaggerOptions: {
+      persistAuthorization: true,
+      displayRequestDuration: true,
+    },
+  });
+}
+
 async function bootstrap(): Promise<void> {
   // rawBody enables HMAC verification for TopUpNet callbacks (FR-14).
   const app = await NestFactory.create(AppModule, { rawBody: true });
@@ -41,8 +84,12 @@ async function bootstrap(): Promise<void> {
     }),
   );
   app.useGlobalInterceptors(new SerializationInterceptor());
+  setupSwagger(app);
   const config = app.get(ConfigService);
   const port = config.get<number>('port', 3000);
   await app.listen(port);
 }
-void bootstrap();
+
+if (require.main === module) {
+  void bootstrap();
+}
