@@ -42,7 +42,7 @@ describe('BillerCallbacksController (TopUpNet)', () => {
   });
 
   it('ignores duplicate callback (no-op) when callback already exists', async () => {
-    const { controller, dataSource, manager, notifications } = make();
+    const { controller, manager, notifications } = make();
     const payment = { id: '1', paymentRef: 'p1', state: 'UNKNOWN', customerId: '10', agentId: null, payerWalletId: 'w1', totalAmount: '10.00', commissionAmount: '0.00' };
     manager.getRepository.mockImplementation((entity: any) => {
       const name = entity?.name ?? String(entity);

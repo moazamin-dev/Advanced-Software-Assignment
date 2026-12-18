@@ -60,7 +60,7 @@ export function buildDataSourceOptions(config: AppConfig): DataSourceOptions {
       max: config.db.poolMax,
     },
     entities: DATABASE_ENTITIES,
-    migrations: [__dirname + '/migrations/*{.ts,.js}'],
+    migrations: [__dirname + '/migrations/[0-9]*{.ts,.js}'],
     synchronize: false,
     logging: false,
   };

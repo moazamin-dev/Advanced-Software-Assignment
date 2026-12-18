@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { NotificationGate } from '../payments/orchestration/payment-orchestration';
 import { NotificationsService } from './notifications.service';
 

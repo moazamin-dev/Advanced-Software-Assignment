@@ -24,6 +24,14 @@ export class RedisModule implements OnApplicationShutdown {
   constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
 
   async onApplicationShutdown(): Promise<void> {
-    try { await this.redis.quit(); } catch { try { this.redis.disconnect(); } catch {} }
+    try {
+      await this.redis.quit();
+    } catch {
+      try {
+        this.redis.disconnect();
+      } catch {
+        // ignore shutdown cleanup errors
+      }
+    }
   }
 }

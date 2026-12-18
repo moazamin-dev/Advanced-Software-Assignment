@@ -7,7 +7,7 @@ import { ActorType, AuditAction, LedgerBucket, LedgerEntryType } from '../../com
 import { BillerEntity } from '../billing/entities/biller.entity';
 import { PaymentEntity } from '../payments/entities/payment.entity';
 import { PaymentTransitionEntity } from '../payments/entities/payment-transition.entity';
-import { PaymentState, isFinalPaymentState } from '../payments/state/payment-state';
+import { PaymentState } from '../payments/state/payment-state';
 import { AuditLogEntity } from '../audit/entities/audit-log.entity';
 import { LedgerEntryEntity } from '../ledger/entities/ledger-entry.entity';
 import { ReconciliationDiscrepancyEntity } from './entities/reconciliation-discrepancy.entity';
