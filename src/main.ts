@@ -70,9 +70,32 @@ export function setupSwagger(app: Parameters<typeof SwaggerModule.setup>[1]): vo
   });
 }
 
+function isLocalUiOrigin(origin: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+}
+
 async function bootstrap(): Promise<void> {
   // rawBody enables HMAC verification for TopUpNet callbacks (FR-14).
   const app = await NestFactory.create(AppModule, { rawBody: true });
+  // The dependency-free demo UI (ui/) is served from a separate local origin.
+  // Allow localhost origins by default; extra origins can be listed in CORS_ORIGINS.
+  const extraCorsOrigins = new Set(
+    (process.env.CORS_ORIGINS ?? '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  );
+  app.enableCors({
+    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+      if (!origin || extraCorsOrigins.has(origin) || isLocalUiOrigin(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
+  });
   // Dynamic/authenticated responses must never be revalidated from a stale ETag.
   // Swagger UI was serving a cached `[]` for GET /admin/promotions after data changed.
   app.getHttpAdapter().getInstance().disable?.('etag');

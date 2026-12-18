@@ -19,6 +19,7 @@
     "migration:run:prod:compose": "node scripts/run-migrations.js prod",
     "bootstrap:admin": "ts-node src/cli/bootstrap-admin.ts",
     "smoke:stack": "bash scripts/smoke-test.sh http://127.0.0.1:3000",
+    "ui": "node ui/serve.js",
     "start:worker": "ts-node -T src/worker.ts",
     "start:worker:dev": "ts-node-dev --transpile-only --respawn src/worker.ts",
     "openapi:generate": "ts-node -T scripts/generate-openapi.ts",

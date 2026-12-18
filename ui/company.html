@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light" />
+  <meta name="description" content="PayLink Company Portal (demo): choose the company you work for, add companies, and accept or decline only that company's in-flight bill requests." />
+  <title>PayLink · Company Portal (demo)</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f46e5'/%3E%3Cpath d='M20 36h24M32 18v28' stroke='white' stroke-width='8' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css?v=20261218" />
+  <link rel="stylesheet" href="./company.css?v=20261218" />
+</head>
+<body>
+  <div id="company-app" aria-live="polite"></div>
+  <noscript>PayLink Company Portal requires JavaScript.</noscript>
+  <script>
+    // Safety net: never leave a silent white screen. If the portal has not rendered
+    // (script failed to load, a JS error, or a stale/partial copy), show a message.
+    (function () {
+      function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'; }); }
+      function fail(msg, where) {
+        var app = document.getElementById('company-app');
+        if (!app || app.innerHTML.trim()) return;
+        app.innerHTML = '<div style="max-width:660px;margin:48px auto;padding:24px;font:15px/1.55 system-ui,Segoe UI,sans-serif;color:#1e293b;border:1px solid #e2e8f0;border-radius:12px;background:#fff">' +
+          '<h1 style="margin:0 0 8px;font-size:19px">PayLink Company Portal could not start</h1>' +
+          '<p style="margin:0 0 8px">Start the bundled UI server with <code>npm run ui</code>, then open <code>http://localhost:5173/company.html</code> (or <code>http://localhost:5173/company</code>).</p>' +
+          (msg ? '<pre style="white-space:pre-wrap;margin:8px 0 0;padding:10px;background:#f8fafc;border-radius:8px;font-size:12px">' + esc(msg) + (where ? '\n' + esc(where) : '') + '</pre>' : '') +
+          '<p style="margin:12px 0 0"><button type="button" onclick="location.reload()" style="font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#4f46e5;color:#fff;cursor:pointer">Reload</button></p>' +
+          '</div>';
+      }
+      window.addEventListener('error', function (ev) {
+        if (!ev || !ev.message) return;
+        var where = ev.filename ? (ev.filename + ':' + ((ev.lineno || 0) + 1) + ':' + ((ev.colno || 0) + 1)) : '';
+        fail(ev.message, where);
+      });
+      window.__uiScriptFailed = function (name) { fail('script failed to load', name || ''); };
+      window.addEventListener('load', function () { setTimeout(function () { fail(''); }, 2500); });
+    })();
+  </script>
+  <script src="./config.js?v=20261218" onerror="window.__uiScriptFailed && window.__uiScriptFailed('./config.js')"></script>
+  <script src="./company.js?v=20261218" defer onerror="window.__uiScriptFailed && window.__uiScriptFailed('./company.js')"></script>
+</body>
+</html>
