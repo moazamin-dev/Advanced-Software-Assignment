@@ -1,10 +1,12 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { PaymentConflictError, PaymentProcessResult } from './orchestration/payment-orchestration';
-import { httpStatusForPaymentResult, PaymentsController, PaymentHttpResponse } from './payments.controller';
+import { Role } from '../../common/contracts/enums';
+import { PaymentsController, PaymentHttpResponse, httpStatusForPaymentResult } from './payments.controller';
 import { PaymentsService } from './payments.service';
+import { PaymentConflictError, PaymentProcessResult } from './orchestration/payment-orchestration';
 
 function makeResponse(): PaymentHttpResponse & { code?: number } {
   return {
+    code: undefined,
     status(code: number) {
       this.code = code;
       return this;
@@ -14,11 +16,12 @@ function makeResponse(): PaymentHttpResponse & { code?: number } {
 
 describe('PaymentsController', () => {
   const dto = { quoteId: '1', idempotencyKey: 'fallback-key', payerId: '9', customerId: '7' };
+  const actor = { accountId: '9', role: Role.CUSTOMER, tokenId: 't1', tokenVersion: 1 };
 
   it('requires an idempotency key', async () => {
     const service = { pay: jest.fn() } as unknown as PaymentsService;
     const controller = new PaymentsController(service);
-    await expect(controller.pay({ quoteId: '1' }, undefined, makeResponse())).rejects.toBeInstanceOf(BadRequestException);
+    await expect(controller.pay({ quoteId: '1' }, undefined, makeResponse(), actor)).rejects.toBeInstanceOf(BadRequestException);
     expect(service.pay).not.toHaveBeenCalled();
   });
 
@@ -28,9 +31,9 @@ describe('PaymentsController', () => {
     const controller = new PaymentsController(service);
     const res = makeResponse();
 
-    await expect(controller.pay(dto, 'header-key', res)).resolves.toEqual(result);
+    await expect(controller.pay(dto, 'header-key', res, actor)).resolves.toEqual(result);
     expect(service.pay).toHaveBeenCalledWith(
-      { quoteId: '1', payerId: '9', customerId: '7' },
+      { quoteId: '1', payerId: '9', customerId: undefined },
       'header-key',
     );
     expect(res.code).toBe(202);
@@ -38,11 +41,24 @@ describe('PaymentsController', () => {
     expect(httpStatusForPaymentResult('COMPLETED')).toBe(200);
   });
 
+  it('derives the payer from the authenticated actor, not the request body', async () => {
+    const result: PaymentProcessResult = { status: 'COMPLETED', paymentRef: 'p2' };
+    const service = { pay: jest.fn().mockResolvedValue(result) } as unknown as PaymentsService;
+    const controller = new PaymentsController(service);
+    const agent = { accountId: '55', role: Role.AGENT, tokenId: 't2', tokenVersion: 1 };
+
+    await controller.pay({ ...dto, payerId: '999' }, 'k-agent', makeResponse(), agent);
+    expect(service.pay).toHaveBeenCalledWith(
+      { quoteId: '1', payerId: '55', customerId: '7' },
+      'k-agent',
+    );
+  });
+
   it('maps idempotency conflicts to 409', async () => {
     const service = {
       pay: jest.fn().mockRejectedValue(new PaymentConflictError('in flight')),
     } as unknown as PaymentsService;
     const controller = new PaymentsController(service);
-    await expect(controller.pay(dto, 'k1', makeResponse())).rejects.toBeInstanceOf(ConflictException);
+    await expect(controller.pay(dto, 'k1', makeResponse(), actor)).rejects.toBeInstanceOf(ConflictException);
   });
 });

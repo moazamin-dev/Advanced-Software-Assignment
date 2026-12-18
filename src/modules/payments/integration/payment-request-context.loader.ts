@@ -13,7 +13,9 @@ import { PaymentUnitOfWork } from '../persistence/payment-unit-of-work';
 
 export interface CreatePaymentRequest {
   readonly quoteId: string;
-  readonly payerId?: string;
+  /** Authenticated payer account id; never accepted from the request body. */
+  readonly payerId: string;
+  /** Only used for legacy in-memory quotes; DB quotes carry their own customer. */
   readonly customerId?: string;
 }
 
@@ -55,10 +57,10 @@ export class PaymentRequestContextLoader {
   async load(request: CreatePaymentRequest, now: Date): Promise<PaymentRequestContext> {
     const quote = await this.billingService.assertQuoteUsable(request.quoteId, now);
     const customerId = isQuoteRecord(quote)
-      ? request.customerId ?? (await this.placeholderCustomerId())
+      ? request.customerId ?? request.payerId
       : String(quote.customerId);
     const customer = await this.account(customerId);
-    const payerId = request.payerId ?? customerId;
+    const payerId = request.payerId;
     const payer = payerId === customerId ? customer : await this.account(payerId);
     const role = String(payer.role ?? 'CUSTOMER');
     if (role !== 'CUSTOMER' && role !== 'AGENT') {
@@ -138,13 +140,5 @@ export class PaymentRequestContextLoader {
       if (existing?.[0]?.id) return String(existing[0].id);
     }
     throw new Error(`Unable to resolve wallet for account ${accountId}`);
-  }
-
-  private async placeholderCustomerId(): Promise<string> {
-    const rows = await this.unitOfWork.manager.query(
-      `SELECT id::text AS id FROM accounts WHERE mobile_number = '00000000000' LIMIT 1`,
-    );
-    if (!rows?.[0]?.id) throw new PaymentAccountNotFoundError('00000000000');
-    return String(rows[0].id);
   }
 }

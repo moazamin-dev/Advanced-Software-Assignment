@@ -21,7 +21,7 @@ import { LedgerWalletGate } from '../ledger/ledger-wallet.gate';
 import { TypeOrmAuditGate } from '../audit/typeorm-audit.gate';
 import { AdapterBillerPaymentGateway } from './integration/adapter-biller-payment.gateway';
 import { TypeOrmRequeryGate } from './persistence/typeorm-requery.gate';
-import { NoopNotificationGate } from './integration/noop-notification.gate';
+import { TypeOrmNotificationGate } from '../notifications/typeorm-notification.gate';
 
 interface ProviderMetadata {
   provide?: unknown;
@@ -39,7 +39,7 @@ describe('PaymentsModule dependency injection', () => {
       [PAYMENT_AUDIT_GATE, TypeOrmAuditGate],
       [PAYMENT_BILLER_GATEWAY, AdapterBillerPaymentGateway],
       [PAYMENT_REQUERY_GATE, TypeOrmRequeryGate],
-      [PAYMENT_NOTIFICATION_GATE, NoopNotificationGate],
+      [PAYMENT_NOTIFICATION_GATE, TypeOrmNotificationGate],
     ];
 
     const deps = Reflect.getMetadata(

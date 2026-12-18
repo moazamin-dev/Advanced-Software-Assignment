@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { Money } from '../../common/money/money';
 import { BillerAdapterFactory } from '../../integrations/billers/biller-adapter.factory';
 import { InvalidSubscriberError, BillerUnavailableError } from '../../integrations/billers/stub-biller.adapter';
+import { BillerFacade } from '../../biller-integration/facade/biller.facade';
 import { BillerEntity } from './entities/biller.entity';
 import { PromotionEntity } from './entities/promotion.entity';
 import { BillQuoteEntity } from './entities/bill-quote.entity';
@@ -85,6 +86,7 @@ export class BillingService {
     @Optional() @InjectRepository(PromotionEntity) private readonly promoRepo?: Repository<PromotionEntity>,
     @Optional() @InjectRepository(BillQuoteEntity) private readonly quoteRepo?: Repository<BillQuoteEntity>,
     @Optional() private adapterFactory?: BillerAdapterFactory,
+    @Optional() private readonly billerFacade?: BillerFacade,
   ) {
     this.memoryMode = false;
     this.memBillers = DEFAULT_BILLERS;
@@ -233,6 +235,9 @@ export class BillingService {
   }
 
   private async callAdapter(billerCode: string, request: InquiryRequest) {
+    if (!this.memoryMode && this.billerFacade) {
+      return this.callLiveAdapter(billerCode, request);
+    }
     try {
       return await this.adapterFactory!.getAdapter(billerCode).inquire({
         billerCode,
@@ -242,6 +247,38 @@ export class BillingService {
     } catch (err) {
       if (err instanceof InvalidSubscriberError || err instanceof BillerUnavailableError || err instanceof BillerNotAvailableError) throw err;
       if (err instanceof Error && err.message.includes('required')) throw err;
+      throw new BillerUnavailableError(billerCode);
+    }
+  }
+
+  /** Bridges DB billing onto the real biller-integration adapters (FR-15). */
+  private async callLiveAdapter(billerCode: string, request: InquiryRequest) {
+    const definition = findBillerByCode(billerCode, DEFAULT_BILLERS);
+    const serviceCode =
+      request.serviceCode ?? definition?.services[0]?.serviceCode ?? billerCode;
+    const fieldName = definition?.inputFields[0]?.name ?? 'subscriberIdentifier';
+    const inputFields: Record<string, string> = {
+      [fieldName]: request.subscriberIdentifier,
+      ...(request.requestedAmount ? { requestedAmount: request.requestedAmount } : {}),
+    };
+    try {
+      const quote = await this.billerFacade!.inquire({
+        billerCode,
+        serviceCode,
+        subscriberIdentifier: request.subscriberIdentifier,
+        inputFields,
+      });
+      return {
+        subscriberIdentifier: quote.subscriberIdentifier,
+        billAmount: Money.parse(quote.billAmount),
+        currency: 'EGP' as const,
+        billerReference: quote.quoteId,
+      };
+    } catch (err) {
+      if (err instanceof BillerNotAvailableError) throw err;
+      if (err instanceof Error) {
+        throw new BillerUnavailableError(billerCode);
+      }
       throw new BillerUnavailableError(billerCode);
     }
   }

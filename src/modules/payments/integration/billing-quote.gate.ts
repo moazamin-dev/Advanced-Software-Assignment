@@ -61,10 +61,27 @@ export class BillingQuoteGate implements QuoteGate {
   }
 
   async evaluateFee(quote: QuoteForPayment, now: Date): Promise<FeeEvaluation> {
-    // BillingService owns fee/promotion rules; pass a minimal DB-quote shape.
+    // BillingService owns fee/promotion rules.
+    if (!quote.billerId) {
+      const evaluated = await this.billingService.evaluateFeeAtPaymentTime(
+        {
+          quoteId: quote.quoteId,
+          billerCode: quote.billerCode,
+          subscriberIdentifier: quote.subscriberIdentifier,
+          billAmount: quote.principal.roundToCents().toString(),
+          quotedFee: quote.quotedFee.roundToCents().toString(),
+          totalAmount: quote.quotedTotal.roundToCents().toString(),
+          currency: 'EGP',
+          createdAt: now,
+          expiresAt: quote.expiresAt,
+        },
+        now,
+      );
+      return { fee: evaluated.fee, total: evaluated.total, changed: evaluated.changed };
+    }
     const quoteLike: BillQuoteEntity = {
-      id: quote.billerId ?? '',
-      billerId: quote.billerId ?? '',
+      id: quote.quoteId,
+      billerId: quote.billerId,
       billAmount: quote.principal.roundToCents().toString(),
       quotedFee: quote.quotedFee.roundToCents().toString(),
       currency: 'EGP',

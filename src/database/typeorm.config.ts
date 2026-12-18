@@ -19,6 +19,9 @@ import { PaymentTransitionEntity } from '../modules/payments/entities/payment-tr
 import { RequeryScheduleEntity } from '../modules/payments/entities/requery-schedule.entity';
 import { SystemConfigurationEntity } from '../modules/system-config/entities/system-configuration.entity';
 import { WalletEntity } from '../modules/wallets/entities/wallet.entity';
+import { SettlementFileEntity } from '../modules/reconciliation/entities/settlement-file.entity';
+import { ReconciliationDiscrepancyEntity } from '../modules/reconciliation/entities/reconciliation-discrepancy.entity';
+import { NotificationEntity } from '../modules/notifications/entities/notification.entity';
 
 export const DATABASE_ENTITIES = [
   AccountEntity,
@@ -39,6 +42,9 @@ export const DATABASE_ENTITIES = [
   PaymentTransitionEntity,
   RequeryScheduleEntity,
   BillerCallbackEntity,
+  NotificationEntity,
+  SettlementFileEntity,
+  ReconciliationDiscrepancyEntity,
 ];
 
 export function buildDataSourceOptions(config: AppConfig): DataSourceOptions {

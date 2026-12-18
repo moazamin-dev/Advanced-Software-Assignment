@@ -199,6 +199,7 @@ export interface BillerPaymentGateway {
     billerCode: string;
     subscriberIdentifier: string;
     principal: Money;
+    quoteId?: string;
   }): Promise<BillerPaymentResult>;
 }
 
@@ -440,6 +441,7 @@ export class PaymentOrchestrator {
       billerCode: quote.billerCode,
       subscriberIdentifier: quote.subscriberIdentifier,
       principal: amounts.principal,
+      quoteId: quote.quoteId,
     });
     await this.paymentStore.recordBillerResponse({
       paymentRef: payment.paymentRef,

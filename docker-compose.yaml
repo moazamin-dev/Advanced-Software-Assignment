@@ -65,6 +65,34 @@ services:
         condition: service_healthy
     networks: [paylink-net]
 
+  worker:
+    build:
+      context: .
+      target: dev
+    container_name: paylink-worker
+    command: ["npx", "ts-node", "-T", "src/worker.ts"]
+    env_file: .env
+    environment:
+      <<: *app-env
+      NODE_ENV: development
+      WORKER_ENABLED: "true"
+      ELECTROCO_BASE_URL: http://mock-electroco:8080
+      AQUACO_WSDL_URL: http://mock-aquaco:8080/wsdl
+      TOPUPNET_BASE_URL: http://mock-topupnet:8080
+      NETCO_BASE_URL: http://mock-netco:8080
+    volumes:
+      - ./:/app
+      - api_node_modules:/app/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [paylink-net]
+    restart: unless-stopped
+
   # One-shot migration runner. Same image as the API, never started by `up`.
   # Command runs the compiled production migration command
   # (`migration:run:prod` -> typeorm migration:run -d dist/database/data-source.js).

@@ -26,21 +26,23 @@ function flattenValidationErrors(
 }
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
+  // rawBody enables HMAC verification for TopUpNet callbacks (FR-14).
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.enableShutdownHooks();
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: true,
-      exceptionFactory: (errors) => new ValidationError('Validation failed', flattenValidationErrors(errors)),
+      exceptionFactory: (errors) =>
+        new ValidationError('Request validation failed', {
+          errors: flattenValidationErrors(errors),
+        }),
     }),
   );
   app.useGlobalInterceptors(new SerializationInterceptor());
-
-  const configService = app.get(ConfigService);
-  const port = configService.get<number>('port') ?? 3000;
-  await app.listen(port, '0.0.0.0');
+  const config = app.get(ConfigService);
+  const port = config.get<number>('port', 3000);
+  await app.listen(port);
 }
-
 void bootstrap();

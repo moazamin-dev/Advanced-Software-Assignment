@@ -1,4 +1,4 @@
-﻿# AGENT.md - PayLink Architectural Source of Truth
+# AGENT.md - PayLink Architectural Source of Truth
 
 > ## AGENT MAINTENANCE RULE (MANDATORY - READ BEFORE ANY TASK)
 >
@@ -61,7 +61,7 @@ PayLink is an Egyptian bill-payment and digital-wallet backend. Customers and ag
 
 | Area | State | Evidence |
 |---|---|---|
-| HTTP API | `GET /`, `GET /health`; auth `POST /auth/registration/otp`, `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`; accounts `PATCH /accounts/:id/verification`; wallet `GET /wallets/me`, `GET /wallets/me/history`, `POST /topups/card`, `POST /topups/agent-cash`; catalog `GET /catalog/billers`, admin catalog/promotion CRUD `/admin/...`; config/reports `GET/PATCH /admin/config/:key`, `GET /admin/reports/daily-totals`; support `GET /support/payments/:reference`, `POST /support/accounts/:id/block|unblock`; audit `GET /audit-logs`; billing `GET /billers`, `POST /quotes`; payments `POST /payments` | `src/**/**/*.controller.ts` |
+| HTTP API | `GET /`, `GET /health`; auth `POST /auth/registration/otp`, `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`; accounts `PATCH /accounts/:id/verification`; wallet `GET /wallets/me`, `GET /wallets/me/history`, `POST /topups/card`, `POST /topups/agent-cash`; catalog `GET /catalog/billers`, admin catalog/promotion CRUD `/admin/...`; config/reports `GET/PATCH /admin/config/:key`, `GET /admin/reports/daily-totals`; support `GET /support/payments/:reference`, `POST /support/accounts/:id/block|unblock`; audit `GET /audit-logs`; billing `GET /billers`, `POST /quotes`; payments `POST /payments`; callbacks `POST /callbacks/topupnet` (public, HMAC); reconciliation `POST /reconciliation/settlements/:billerCode` (ADMIN/FINANCE_ANALYST) | `src/**/**/*.controller.ts` |
 | Bootstrap | Nest app with `ConfigModule` global (`configuration`, `validateEnv`), shutdown hooks, global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`, custom ValidationError), `HttpExceptionFilter`, `SerializationInterceptor`; listens on `API_PORT`/`port` default 3000 at `0.0.0.0` | `src/main.ts`, `src/app.module.ts` |
 | Modules | `DatabaseModule`, `AuditModule`, `AccountsModule`, `LedgerModule`, `IdempotencyModule`, `WalletsModule`, `AuthModule`, `CatalogModule`, `SystemConfigModule`, `SupportModule`, `BillerIntegrationModule.forRoot()`, `BillingModule`, `PaymentsModule` | `src/app.module.ts` |
 | Auth/RBAC | Real OTP registration, scrypt password hashing, JWT access/refresh tokens with revocation, role guards; `TODO(auth)` markers remain only for legacy billing/payments placeholder actor/customer resolution | `src/modules/auth/`, `src/common/security/`, `src/modules/payments/`, `src/modules/billing/` |

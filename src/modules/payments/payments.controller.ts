@@ -7,8 +7,12 @@ import {
   NotFoundException,
   Post,
   Res,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { HttpStatus } from '@nestjs/common';
+import { Role } from '../../common/contracts/enums';
+import { AuthenticatedActor } from '../../common/contracts/views';
+import { CurrentActor, Roles } from '../../common/security/security';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PaymentAccountNotFoundError } from './integration/payment-request-context.loader';
 import {
@@ -35,13 +39,15 @@ export function httpStatusForPaymentResult(status: PaymentProcessStatus): number
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
-  /** TODO(auth): actor/payer come from request body placeholders until auth lands. */
   @Post('payments')
+  @Roles(Role.CUSTOMER, Role.AGENT)
   async pay(
     @Body() dto: CreatePaymentDto,
     @Headers('idempotency-key') idempotencyHeader?: string,
     @Res({ passthrough: true }) res?: PaymentHttpResponse,
+    @CurrentActor() actor?: AuthenticatedActor,
   ) {
+    if (!actor) throw new UnauthorizedException('Authenticated actor is required');
     const idempotencyKey = idempotencyHeader ?? dto.idempotencyKey;
     if (!idempotencyKey) throw new BadRequestException('Idempotency-Key is required');
 
@@ -49,8 +55,12 @@ export class PaymentsController {
       const result = await this.paymentsService.pay(
         {
           quoteId: dto.quoteId,
-          payerId: dto.payerId,
-          customerId: dto.customerId,
+          // Payer is always the authenticated account. Customers cannot pay
+          // from another account; agents pay from their own agent wallet.
+          payerId: actor.accountId,
+          // Customer is authoritative from the quote; agents only use this to
+          // disambiguate legacy in-memory quotes.
+          customerId: actor.role === Role.AGENT ? dto.customerId : undefined,
         },
         idempotencyKey,
       );

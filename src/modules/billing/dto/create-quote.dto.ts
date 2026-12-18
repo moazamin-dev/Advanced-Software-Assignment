@@ -25,10 +25,11 @@ export class CreateQuoteDto {
   requestedAmount?: string;
 
   /**
-   * TODO(auth): remove once auth/accounts slice provides authenticated customer identity.
-   * For now accepts an existing account id for FK integrity; defaults to seeded placeholder.
+   * Only honored for AGENT-quoted inquiries; customers always quote for themselves.
+   * Kept optional so agents can name the customer account the quote belongs to.
    */
   @IsOptional()
   @IsString()
+  @Matches(/^\d+$/, { message: 'customerId must be a numeric id' })
   customerId?: string;
 }

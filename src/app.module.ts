@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
@@ -20,6 +21,11 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { SupportModule } from './modules/support/support.module';
 import { SystemConfigModule } from './modules/system-config/system-config.module';
 import { WalletsModule } from './modules/wallets/wallets.module';
+import { RedisModule } from './modules/worker/redis.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { ReconciliationModule } from './modules/reconciliation/reconciliation.module';
+import { CallbacksModule } from './modules/callbacks/callbacks.module';
+import { WorkerModule } from './modules/worker/worker.module';
 
 @Module({
   imports: [
@@ -28,6 +34,7 @@ import { WalletsModule } from './modules/wallets/wallets.module';
       load: [configuration],
       validate: validateEnv,
     }),
+    RedisModule,
     DatabaseModule,
     AuditModule,
     AccountsModule,
@@ -38,7 +45,32 @@ import { WalletsModule } from './modules/wallets/wallets.module';
     CatalogModule,
     SystemConfigModule,
     SupportModule,
-    BillerIntegrationModule.forRoot(),
+    NotificationsModule,
+    ReconciliationModule,
+    CallbacksModule,
+    WorkerModule,
+    BillerIntegrationModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const biller = config.get<{
+          requestTimeoutMs: number;
+          electroco: { baseUrl: string; hmacSecret: string };
+          aquaco: { baseUrl: string };
+          topupnet: { baseUrl: string };
+          netco: { enabled: boolean };
+        }>('billerIntegration');
+        return biller
+          ? {
+              requestTimeoutMs: biller.requestTimeoutMs,
+              electroco: biller.electroco,
+              aquaco: biller.aquaco,
+              topupnet: biller.topupnet,
+              netco: biller.netco,
+            }
+          : {};
+      },
+    }),
     BillingModule,
     PaymentsModule,
   ],

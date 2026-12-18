@@ -31,6 +31,20 @@ export interface AppConfig {
     testPans: string[];
     idempotencyTtlHours: number;
   };
+  redis: {
+    host: string;
+    port: number;
+  };
+  billerCallback: {
+    hmacSecret: string;
+  };
+  billerIntegration: {
+    requestTimeoutMs: number;
+    electroco: { baseUrl: string; hmacSecret: string };
+    aquaco: { baseUrl: string };
+    topupnet: { baseUrl: string };
+    netco: { enabled: boolean };
+  };
   timezone: string;
   bootstrapAdmin: {
     mobile: string;
@@ -91,6 +105,38 @@ export function configuration(): AppConfig {
         .map((pan) => pan.trim())
         .filter((pan) => pan.length > 0),
       idempotencyTtlHours: parseIntEnv(process.env.IDEMPOTENCY_TTL_HOURS, 24),
+    },
+    redis: {
+      host: process.env.REDIS_HOST?.trim() || '127.0.0.1',
+      port: parseIntEnv(process.env.REDIS_PORT, 6379),
+    },
+    billerCallback: {
+      hmacSecret:
+        process.env.BILLER_CALLBACK_HMAC_SECRET ??
+        process.env.TOPUPNET_CALLBACK_HMAC_SECRET ??
+        '',
+    },
+    billerIntegration: {
+      requestTimeoutMs: parseIntEnv(process.env.BILLER_REQUEST_TIMEOUT_MS, 10_000),
+      electroco: {
+        baseUrl: process.env.ELECTROCO_BASE_URL?.trim() || '',
+        hmacSecret:
+          process.env.ELECTROCO_HMAC_SECRET?.trim() ||
+          process.env.BILLER_CALLBACK_HMAC_SECRET ||
+          '',
+      },
+      aquaco: {
+        baseUrl:
+          process.env.AQUACO_BASE_URL?.trim() ||
+          (process.env.AQUACO_WSDL_URL?.trim() ?? '').replace(/\/wsdl\/?$/i, '') ||
+          '',
+      },
+      topupnet: {
+        baseUrl: process.env.TOPUPNET_BASE_URL?.trim() || '',
+      },
+      netco: {
+        enabled: (process.env.NETCO_BATCH_ENABLED ?? '').trim().toLowerCase() === 'true',
+      },
     },
     timezone: process.env.BUSINESS_TIMEZONE?.trim() || 'Africa/Cairo',
     bootstrapAdmin,

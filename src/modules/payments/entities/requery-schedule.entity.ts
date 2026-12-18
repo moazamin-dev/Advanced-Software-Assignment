@@ -21,4 +21,10 @@ export class RequeryScheduleEntity {
 
   @Column({ name: 'executed_at', type: 'timestamp', nullable: true })
   executedAt!: Date | null;
+
+  @Column({ name: 'last_error', type: 'text', nullable: true })
+  lastError!: string | null;
+
+  @Column({ name: 'result_outcome', type: 'varchar', length: 20, nullable: true })
+  resultOutcome!: string | null;
 }

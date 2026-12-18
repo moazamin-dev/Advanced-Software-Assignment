@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BillerAdapterFactory } from '../../integrations/billers/biller-adapter.factory';
 import { BillingModule } from '../billing/billing.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { BillerEntity } from '../billing/entities/biller.entity';
 import { BillQuoteEntity } from '../billing/entities/bill-quote.entity';
 import { AccountEntity } from '../accounts/entities/account.entity';
@@ -16,7 +17,7 @@ import { BillingQuoteGate } from './integration/billing-quote.gate';
 import { PaymentRequestContextLoader } from './integration/payment-request-context.loader';
 import { FraudCheckGate } from '../fraud/fraud-check.gate';
 import { AdapterBillerPaymentGateway } from './integration/adapter-biller-payment.gateway';
-import { NoopNotificationGate } from './integration/noop-notification.gate';
+import { TypeOrmNotificationGate } from '../notifications/typeorm-notification.gate';
 import {
   PAYMENT_AUDIT_GATE,
   PAYMENT_BILLER_GATEWAY,
@@ -44,6 +45,7 @@ import { PaymentsService } from './payments.service';
 @Module({
   imports: [
     BillingModule,
+    NotificationsModule,
     TypeOrmModule.forFeature([
       AccountEntity,
       BillerEntity,
@@ -72,7 +74,6 @@ import { PaymentsService } from './payments.service';
     TypeOrmAuditGate,
     AdapterBillerPaymentGateway,
     TypeOrmRequeryGate,
-    NoopNotificationGate,
     { provide: PAYMENT_QUOTE_GATE, useExisting: BillingQuoteGate },
     { provide: PAYMENT_FRAUD_GATE, useExisting: FraudCheckGate },
     { provide: PAYMENT_IDEMPOTENCY_GATE, useExisting: TypeOrmIdempotencyGate },
@@ -81,7 +82,7 @@ import { PaymentsService } from './payments.service';
     { provide: PAYMENT_AUDIT_GATE, useExisting: TypeOrmAuditGate },
     { provide: PAYMENT_BILLER_GATEWAY, useExisting: AdapterBillerPaymentGateway },
     { provide: PAYMENT_REQUERY_GATE, useExisting: TypeOrmRequeryGate },
-    { provide: PAYMENT_NOTIFICATION_GATE, useExisting: NoopNotificationGate },
+    { provide: PAYMENT_NOTIFICATION_GATE, useExisting: TypeOrmNotificationGate },
     PaymentOrchestrator,
     PaymentRequestContextLoader,
     PaymentsService,

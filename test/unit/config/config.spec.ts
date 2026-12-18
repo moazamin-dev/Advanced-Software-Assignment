@@ -18,6 +18,7 @@ describe('Config & env validation', () => {
     JWT_ACCESS_TTL_SECONDS: '900',
     JWT_REFRESH_TTL_SECONDS: '2592000',
     CARD_TEST_PANS: '4111111111111111,5500000000000004',
+    BILLER_CALLBACK_HMAC_SECRET: 'callback_hmac_secret_value_3',
     BUSINESS_TIMEZONE: 'Africa/Cairo',
   });
 
