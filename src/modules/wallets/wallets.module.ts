@@ -5,13 +5,13 @@ import { SystemClock } from '../../common/clock/clock';
 import {
   CLOCK_PORT,
   LIMITS_CONFIG_PORT,
-  PAYMENT_STATUS_PORT,
   WALLETS_REPOSITORY,
 } from '../../common/contracts/tokens';
 import { AccountsModule } from '../accounts/accounts.module';
 import { AuditModule } from '../audit/audit.module';
 import { IdempotencyModule } from '../idempotency/idempotency.module';
 import { LedgerModule } from '../ledger/ledger.module';
+import { PaymentsModule } from '../payments/payments.module';
 import { WalletEntity } from './entities/wallet.entity';
 import { StaticLimitsConfigAdapter } from './limits/static-limits-config.adapter';
 import { TopUpLimitService } from './topup-limit.service';
@@ -27,6 +27,7 @@ import { WalletsService } from './wallets.service';
     LedgerModule,
     AuditModule,
     IdempotencyModule,
+    PaymentsModule,
   ],
   controllers: [WalletsController],
   providers: [
@@ -54,13 +55,9 @@ import { WalletsService } from './wallets.service';
         }),
     },
     WalletsService,
-    {
-      provide: PAYMENT_STATUS_PORT,
-      useExisting: WalletsService,
-    },
     TopUpLimitService,
     TopUpsService,
   ],
-  exports: [WalletsService, PAYMENT_STATUS_PORT, LIMITS_CONFIG_PORT],
+  exports: [WalletsService, LIMITS_CONFIG_PORT],
 })
 export class WalletsModule {}

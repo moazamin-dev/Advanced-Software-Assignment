@@ -7,6 +7,7 @@ import type {
 } from '../../common/contracts/ports';
 import type { WalletsRepository } from '../../common/contracts/repositories';
 import {
+  PAYMENT_STATUS_PORT,
   TRANSACTION_RUNNER,
   WALLET_LEDGER_PORT,
   WALLETS_REPOSITORY,
@@ -23,7 +24,7 @@ import { LedgerEntryResponse } from './dto/wallets.dto';
 import { WALLET_CURRENCY } from './wallets.constants';
 
 @Injectable()
-export class WalletsService implements PaymentStatusPort {
+export class WalletsService {
   constructor(
     @Inject(WALLETS_REPOSITORY)
     private readonly wallets: WalletsRepository,
@@ -31,6 +32,8 @@ export class WalletsService implements PaymentStatusPort {
     private readonly ledger: WalletLedgerPort,
     @Inject(TRANSACTION_RUNNER)
     private readonly tx: TransactionRunner,
+    @Inject(PAYMENT_STATUS_PORT)
+    private readonly paymentStatus: PaymentStatusPort,
   ) {}
 
   async ensureWallet(accountId: Id, manager?: EntityManager): Promise<WalletView> {
@@ -91,7 +94,7 @@ export class WalletsService implements PaymentStatusPort {
         direction: entry.direction,
         currency: entry.currency,
         reference: entry.reference,
-        paymentStatus: await this.getStatus(),
+        paymentStatus: await this.paymentStatus.getStatus(entry.reference),
         createdAt: entry.createdAt,
       })),
     );
@@ -102,10 +105,6 @@ export class WalletsService implements PaymentStatusPort {
       limit: page.limit,
       hasNext: page.hasNext,
     };
-  }
-
-  async getStatus(): Promise<string | null> {
-    return null;
   }
 
   private assertOwnership(actor: AuthenticatedActor, wallet: WalletView): void {

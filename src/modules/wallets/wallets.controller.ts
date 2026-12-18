@@ -7,7 +7,7 @@
   Query,
   UseInterceptors,
 } from '@nestjs/common';
-import { ApiBody, ApiHeader, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { Role } from '../../common/contracts/enums';
 import type { AuthenticatedActor } from '../../common/contracts/views';
 import { Money } from '../../common/money/money';
@@ -77,11 +77,10 @@ export class WalletsController {
   @ApiPaylinkEndpoint({
     summary: 'Top up wallet by card',
     description:
-      'Credits the authenticated customer/agent wallet via a card top-up. Idempotent: provide Idempotency-Key header (or supported body field) to safely retry. Amount is EGP exact decimal; daily limits use Cairo business dates.',
+      'Credits the authenticated customer/agent wallet via a card top-up. Idempotent: provide the Idempotency-Key header to safely retry. Amount is EGP exact decimal; daily limits use Cairo business dates.',
     auth: { bearer: true, roles: ['CUSTOMER', 'AGENT'] },
     errors: [400, 401, 403, 404, 409],
   })
-  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'Unique key for safe retries of the same top-up request.' })
   @ApiBody({ type: CardTopUpDto })
   @ApiOkResponse({ type: CardTopUpResultDto })
   async cardTopUp(
@@ -103,11 +102,10 @@ export class WalletsController {
   @ApiPaylinkEndpoint({
     summary: 'Agent cash top-up for a customer',
     description:
-      'Agent-only cash top-up: debits agent wallet and credits the target customer wallet. Idempotent via Idempotency-Key. Amounts are EGP exact decimals; velocity/daily limits apply using Cairo business dates.',
+      'Agent-only cash top-up: debits agent wallet and credits the target customer wallet. Idempotent: provide the Idempotency-Key header to safely retry. Amounts are EGP exact decimals; velocity/daily limits apply using Cairo business dates.',
     auth: { bearer: true, roles: ['AGENT'] },
     errors: [400, 401, 403, 404, 409],
   })
-  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'Unique key for safe retries of the same top-up request.' })
   @ApiBody({ type: AgentCashTopUpDto })
   @ApiOkResponse({ type: AgentCashTopUpResultDto })
   async agentCashTopUp(

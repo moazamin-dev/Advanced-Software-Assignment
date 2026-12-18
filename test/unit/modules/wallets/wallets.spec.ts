@@ -11,6 +11,7 @@ import {
   anAuthActor,
   expectDomainError,
   FakeLimitsConfigPort,
+  FakePaymentStatusPort,
   FakeTransactionRunner,
   FixedClock,
   InMemoryAccountsRepository,
@@ -25,6 +26,7 @@ describe('Wallets & TopUps', () => {
   let walletsRepo: InMemoryWalletsRepository;
   let ledgerRepo: InMemoryLedgerRepository;
   let auditRepo: InMemoryAuditRepository;
+  let paymentStatus: FakePaymentStatusPort;
   let accounts: AccountsService;
   let ledger: LedgerService;
   let wallets: WalletsService;
@@ -36,12 +38,13 @@ describe('Wallets & TopUps', () => {
     walletsRepo = new InMemoryWalletsRepository();
     ledgerRepo = new InMemoryLedgerRepository(clock);
     auditRepo = new InMemoryAuditRepository(clock);
+    paymentStatus = new FakePaymentStatusPort();
 
     const tx = new FakeTransactionRunner(accountsRepo, walletsRepo, ledgerRepo, auditRepo);
     const audit = new AuditWriterAdapter(new AuditService(auditRepo, tx));
     accounts = new AccountsService(accountsRepo, audit, tx);
     ledger = new LedgerService(ledgerRepo, accounts, audit, tx, clock);
-    wallets = new WalletsService(walletsRepo, ledger, tx);
+    wallets = new WalletsService(walletsRepo, ledger, tx, paymentStatus);
     const cap = new TopUpLimitService(ledger, new FakeLimitsConfigPort(), clock);
     const pan = new CardPanValidator({ testPans: ['4111111111111111', '5500000000000004'] });
     topUps = new TopUpsService(wallets, accounts, accounts, ledger, cap, pan, tx, clock);
@@ -84,6 +87,33 @@ describe('Wallets & TopUps', () => {
     expect(history.data[0].reference).toBe('topup:second');
     expect(history.data[0].paymentStatus).toBeNull();
     expect(history.data[0].direction).toBe('CREDIT');
+  });
+
+  it('shows the real payment status for payment-backed ledger entries', async () => {
+    const acc = await accounts.createAccount({ mobile: '01012345678', fullName: 'Sara' });
+    const w = await wallets.ensureWallet(acc.id);
+    const actor = anAuthActor({ accountId: acc.id, role: Role.CUSTOMER });
+    const reference = 'cc042418-4b95-4f89-82aa-34ac96fff29b';
+
+    await ledger.postTopUp({
+      walletId: w.id,
+      amount: Money.from('100.00'),
+      reference: 'topup:seed',
+      idempotencyKey: 'seed',
+      actor: { id: acc.id, type: ActorType.CUSTOMER },
+    });
+    await ledger.hold({
+      walletId: w.id,
+      amount: Money.from('51.00'),
+      reference,
+      idempotencyKey: 'hold-1',
+      actor: { id: acc.id, type: ActorType.CUSTOMER },
+    });
+    paymentStatus.withStatus(reference, 'UNKNOWN');
+
+    const history = await wallets.getHistory(actor, { page: 1, limit: 20 });
+    expect(history.data[0].reference).toBe(reference);
+    expect(history.data[0].paymentStatus).toBe('UNKNOWN');
   });
 
   it('paginates wallet history with hasNext and no total count', async () => {
