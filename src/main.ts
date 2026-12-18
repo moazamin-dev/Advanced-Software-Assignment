@@ -48,7 +48,8 @@ export function buildOpenApiDocument(app: Parameters<typeof SwaggerModule.create
         type: 'http',
         scheme: 'bearer',
         bearerFormat: 'JWT',
-        description: 'JWT access token. Use: Bearer <accessToken>.',
+        description:
+          'JWT access token. Paste only the token value - Swagger adds the "Bearer " prefix. Tokens are invalidated when JWT_ACCESS_SECRET changes, so log in again and re-authorize after a secret rotation.',
       },
       PAYLINK_BEARER_AUTH,
     )

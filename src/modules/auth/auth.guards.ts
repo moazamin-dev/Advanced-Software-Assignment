@@ -36,11 +36,15 @@ export class JwtAuthGuard implements CanActivate {
 
     const request = ctx.switchToHttp().getRequest<RequestWithActor>();
     const authHeader = request.header('authorization') ?? request.header('Authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader?.match(/^Bearer\s+(.+)$/i);
+    if (!bearer) {
       throw new UnauthenticatedError('Missing Bearer token');
     }
 
-    const rawToken = authHeader.slice('Bearer '.length).trim();
+    // Tolerate a client that pasted the full "Bearer <token>" value into a
+    // field that already adds the scheme (Swagger UI's Authorize dialog is the
+    // usual offender). The signature is still verified below.
+    const rawToken = bearer[1].trim().replace(/^Bearer\s+/i, '').trim();
     if (!rawToken) {
       throw new UnauthenticatedError('Missing Bearer token');
     }
