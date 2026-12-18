@@ -508,13 +508,12 @@
       "post": {
         "operationId": "WalletsController_cardTopUp",
         "summary": "Top up wallet by card",
-        "description": "Credits the authenticated customer/agent wallet via a card top-up. Idempotent: provide Idempotency-Key header (or supported body field) to safely retry. Amount is EGP exact decimal; daily limits use Cairo business dates.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER, AGENT.",
+        "description": "Credits the authenticated customer/agent wallet via a card top-up. Idempotent: provide the Idempotency-Key header to safely retry. Amount is EGP exact decimal; daily limits use Cairo business dates.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER, AGENT.",
         "parameters": [
           {
             "name": "Idempotency-Key",
             "required": true,
             "in": "header",
-            "description": "Unique key for safe retries of the same top-up request.",
             "schema": {
               "type": "string"
             }
@@ -606,13 +605,12 @@
       "post": {
         "operationId": "WalletsController_agentCashTopUp",
         "summary": "Agent cash top-up for a customer",
-        "description": "Agent-only cash top-up: debits agent wallet and credits the target customer wallet. Idempotent via Idempotency-Key. Amounts are EGP exact decimals; velocity/daily limits apply using Cairo business dates.\n\nAuthentication: Bearer JWT required. Allowed roles: AGENT.",
+        "description": "Agent-only cash top-up: debits agent wallet and credits the target customer wallet. Idempotent: provide the Idempotency-Key header to safely retry. Amounts are EGP exact decimals; velocity/daily limits apply using Cairo business dates.\n\nAuthentication: Bearer JWT required. Allowed roles: AGENT.",
         "parameters": [
           {
             "name": "Idempotency-Key",
             "required": true,
             "in": "header",
-            "description": "Unique key for safe retries of the same top-up request.",
             "schema": {
               "type": "string"
             }
@@ -700,74 +698,11 @@
         ]
       }
     },
-    "/auth/registration/otp": {
-      "post": {
-        "operationId": "AuthController_requestOtp",
-        "summary": "Request registration OTP",
-        "description": "Starts customer registration by sending a one-time password to the Egyptian mobile number. Public endpoint. Rate-limited by resend/attempt rules.\n\nAuthentication: public (no bearer token required).",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RequestOtpDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OTP accepted; returns expiry and resend cooldown.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RequestOtpResponseDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict. Duplicate/idempotency conflict, invalid state transition, insufficient funds, or business-rule conflict.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests / rate-limited (OTP resend/attempt limits).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Auth"
-        ]
-      }
-    },
     "/auth/register": {
       "post": {
         "operationId": "AuthController_register",
         "summary": "Register customer account",
-        "description": "Verifies OTP and creates a CUSTOMER account with a wallet. Public endpoint. Returns access/refresh tokens.\n\nAuthentication: public (no bearer token required).",
+        "description": "Creates a CUSTOMER account with a wallet and returns access/refresh tokens. Public endpoint.\n\nAuthentication: public (no bearer token required).",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -802,16 +737,6 @@
           },
           "409": {
             "description": "Conflict. Duplicate/idempotency conflict, invalid state transition, insufficient funds, or business-rule conflict.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests / rate-limited (OTP resend/attempt limits).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2448,20 +2373,12 @@
       "post": {
         "operationId": "PaymentsController_pay",
         "summary": "Pay a quote",
-        "description": "Executes a payment for a previously created quote. Requires Idempotency-Key (header preferred; body fallback accepted). Payer is the authenticated actor. Status semantics: 200 for final success states, 202 for UNKNOWN/FUNDS_HELD (async resolution via TopUpNet callback/reconciliation), 422 for REJECTED. Amounts are EGP exact decimals; business date is Cairo-based. Duplicate in-progress/quote conflicts return 409.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER, AGENT.",
+        "description": "Executes a payment for a previously created quote. Requires the Idempotency-Key header (generate a new value per payment; reuse only when retrying the same request). Payer is the authenticated actor. Status semantics: 200 for final success states, 202 for UNKNOWN/FUNDS_HELD (async resolution via TopUpNet callback/reconciliation), 422 for REJECTED. Amounts are EGP exact decimals; business date is Cairo-based. Duplicate in-progress/quote conflicts return 409.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER, AGENT.",
         "parameters": [
-          {
-            "name": "idempotency-key",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Unique key for safe payment retries. Header is canonical; body fallback may be accepted.",
+            "description": "Unique key for safe payment retries (new value per payment; reuse only when retrying the same request).",
             "required": true,
             "schema": {
               "type": "string"
@@ -2717,7 +2634,7 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "type": "http",
-        "description": "JWT access token. Use: Bearer <accessToken>."
+        "description": "JWT access token. Paste only the token value - Swagger adds the \"Bearer \" prefix. Tokens are invalidated when JWT_ACCESS_SECRET changes, so log in again and re-authorize after a secret rotation."
       }
     },
     "schemas": {
@@ -3109,37 +3026,6 @@
           "createdAt"
         ]
       },
-      "RequestOtpDto": {
-        "type": "object",
-        "properties": {
-          "mobile": {
-            "type": "string",
-            "example": "+201001234567",
-            "description": "Egyptian mobile number (normalized by server)."
-          }
-        },
-        "required": [
-          "mobile"
-        ]
-      },
-      "RequestOtpResponseDto": {
-        "type": "object",
-        "properties": {
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "resendAfterSeconds": {
-            "type": "number",
-            "example": 60,
-            "description": "Seconds until another OTP can be requested."
-          }
-        },
-        "required": [
-          "expiresAt",
-          "resendAfterSeconds"
-        ]
-      },
       "RegisterDto": {
         "type": "object",
         "properties": {
@@ -3147,11 +3033,6 @@
             "type": "string",
             "example": "+201001234567",
             "description": "Egyptian mobile number."
-          },
-          "otp": {
-            "type": "string",
-            "example": "123456",
-            "description": "6-digit OTP sent to the mobile number."
           },
           "password": {
             "type": "string",
@@ -3169,7 +3050,6 @@
         },
         "required": [
           "mobile",
-          "otp",
           "password",
           "fullName"
         ]
@@ -3555,20 +3435,10 @@
             "example": "1001",
             "description": "Quote id to pay."
           },
-          "idempotencyKey": {
-            "type": "string",
-            "description": "Optional body fallback for idempotency key. Prefer the Idempotency-Key header.",
-            "maxLength": 128
-          },
-          "payerId": {
-            "type": "string",
-            "example": "42",
-            "description": "Compatibility field; payer is derived from the authenticated actor."
-          },
           "customerId": {
             "type": "string",
             "example": "42",
-            "description": "Compatibility field for agents; quote/customer context is authoritative."
+            "description": "Agent-only compatibility hint for legacy in-memory quotes; never used as payer identity."
           }
         },
         "required": [

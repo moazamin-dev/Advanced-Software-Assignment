@@ -591,8 +591,15 @@ export class FakeLimitsConfigPort implements LimitsConfigPort {
 }
 
 export class FakePaymentStatusPort implements PaymentStatusPort {
-  async getStatus(): Promise<string | null> {
-    return null;
+  readonly statuses = new Map<string, string>();
+
+  withStatus(reference: string, status: string): this {
+    this.statuses.set(reference, status);
+    return this;
+  }
+
+  async getStatus(reference: string): Promise<string | null> {
+    return this.statuses.get(reference) ?? null;
   }
 }
 

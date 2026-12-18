@@ -10,6 +10,7 @@ import { LedgerService } from '@app/modules/ledger/ledger.service';
 import { WalletsService } from '@app/modules/wallets/wallets.service';
 import {
   expectDomainError,
+  FakePaymentStatusPort,
   FakeTransactionRunner,
   FixedClock,
   InMemoryAccountsRepository,
@@ -47,7 +48,7 @@ describe('AuthService', () => {
     const audit = new AuditWriterAdapter(new AuditService(auditRepo, tx));
     const accounts = new AccountsService(accountsRepo, audit, tx);
     const ledger = new LedgerService(ledgerRepo, accounts, audit, tx, clock);
-    const wallets = new WalletsService(walletsRepo, ledger, tx);
+    const wallets = new WalletsService(walletsRepo, ledger, tx, new FakePaymentStatusPort());
     const hasher = new ScryptPasswordHasher({ N: 1024, r: 8, p: 1, keyLength: 32 });
     const jwt = new JwtService();
     tokenService = new TokenService(jwt, authRepo, accounts, clock, {

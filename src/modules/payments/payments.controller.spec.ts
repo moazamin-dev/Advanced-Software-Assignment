@@ -15,17 +15,17 @@ function makeResponse(): PaymentHttpResponse & { code?: number } {
 }
 
 describe('PaymentsController', () => {
-  const dto = { quoteId: '1', idempotencyKey: 'fallback-key', customerId: '7' };
+  const dto = { quoteId: '1', customerId: '7' };
   const actor = { accountId: '9', role: Role.CUSTOMER, tokenId: 't1', tokenVersion: 1 };
 
-  it('requires an idempotency key', async () => {
+  it('requires an Idempotency-Key header', async () => {
     const service = { pay: jest.fn() } as unknown as PaymentsService;
     const controller = new PaymentsController(service);
     await expect(controller.pay({ quoteId: '1' }, undefined, makeResponse(), actor)).rejects.toBeInstanceOf(BadRequestException);
     expect(service.pay).not.toHaveBeenCalled();
   });
 
-  it('prefers the Idempotency-Key header and sets result status codes', async () => {
+  it('uses the Idempotency-Key header and sets result status codes', async () => {
     const result: PaymentProcessResult = { status: 'UNKNOWN', paymentRef: 'p1' };
     const service = { pay: jest.fn().mockResolvedValue(result) } as unknown as PaymentsService;
     const controller = new PaymentsController(service);

@@ -47,26 +47,25 @@ export class PaymentsController {
   @ApiPaylinkEndpoint({
     summary: 'Pay a quote',
     description:
-      'Executes a payment for a previously created quote. Requires Idempotency-Key (header preferred; body fallback accepted). Payer is the authenticated actor. ' +
+      'Executes a payment for a previously created quote. Requires the Idempotency-Key header (generate a new value per payment; reuse only when retrying the same request). Payer is the authenticated actor. ' +
       'Status semantics: 200 for final success states, 202 for UNKNOWN/FUNDS_HELD (async resolution via TopUpNet callback/reconciliation), 422 for REJECTED. ' +
       'Amounts are EGP exact decimals; business date is Cairo-based. Duplicate in-progress/quote conflicts return 409.',
     auth: { bearer: true, roles: ['CUSTOMER', 'AGENT'] },
     errors: [400, 401, 403, 404, 409, 422],
   })
-  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'Unique key for safe payment retries. Header is canonical; body fallback may be accepted.' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'Unique key for safe payment retries (new value per payment; reuse only when retrying the same request).' })
   @ApiBody({ type: CreatePaymentDto })
   @ApiResponse({ status: 200, description: 'Payment completed/failed-final as returned by orchestrator (see response status field).' })
   @ApiResponse({ status: 202, description: 'Payment is UNKNOWN or FUNDS_HELD and may be resolved asynchronously by callback/reconciliation.' })
   @ApiResponse({ status: 422, description: 'Payment rejected (e.g. biller refused).' })
   async pay(
     @Body() dto: CreatePaymentDto,
-    @Headers('idempotency-key') idempotencyHeader?: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Res({ passthrough: true }) res?: PaymentHttpResponse,
     @CurrentActor() actor?: AuthenticatedActor,
   ) {
     if (!actor) throw new UnauthorizedException('Authenticated actor is required');
-    const idempotencyKey = idempotencyHeader ?? dto.idempotencyKey;
-    if (!idempotencyKey) throw new BadRequestException('Idempotency-Key is required');
+    if (!idempotencyKey?.trim()) throw new BadRequestException('Idempotency-Key header is required');
 
     try {
       const result = await this.paymentsService.pay(

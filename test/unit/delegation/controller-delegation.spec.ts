@@ -110,7 +110,7 @@ describe('Controller delegation paths (coverage)', () => {
     const paymentsService = { pay: jest.fn().mockResolvedValue({ status: 'COMPLETED', paymentRef: 'p1' }) };
     const payments = new PaymentsController(paymentsService as any);
     const res = { status: jest.fn().mockReturnThis() };
-    await expect(payments.pay({ quoteId: 'q1', idempotencyKey: 'k1' } as any, undefined, res as any, actor)).resolves.toMatchObject({ status: 'COMPLETED' });
+    await expect(payments.pay({ quoteId: 'q1' } as any, 'k1', res as any, actor)).resolves.toMatchObject({ status: 'COMPLETED' });
     expect(res.status).toHaveBeenCalledWith(200);
 
     const reconciliationService = { importSettlementFile: jest.fn().mockResolvedValue({ status: 'PROCESSED' }) };

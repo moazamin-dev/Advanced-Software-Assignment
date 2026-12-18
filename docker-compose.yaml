@@ -86,7 +86,9 @@ services:
       NETCO_BASE_URL: http://mock-netco:8080
     volumes:
       - ./:/app
-      - api_node_modules:/app/node_modules
+      # Separate volume from api: sharing one makes both containers race while
+      # Docker copies the image's node_modules into an empty named volume.
+      - worker_node_modules:/app/node_modules
     depends_on:
       postgres:
         condition: service_healthy
@@ -207,6 +209,7 @@ volumes:
   postgres_data:
   redis_data:
   api_node_modules:
+  worker_node_modules:
 
 networks:
   paylink-net:

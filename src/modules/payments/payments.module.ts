@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { PAYMENT_STATUS_PORT } from '../../common/contracts/tokens';
 import { BillerAdapterFactory } from '../../integrations/billers/biller-adapter.factory';
 import { BillingModule } from '../billing/billing.module';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -38,6 +39,7 @@ import { RequeryScheduleEntity } from './entities/requery-schedule.entity';
 import { PaymentUnitOfWork } from './persistence/payment-unit-of-work';
 import { TypeOrmIdempotencyGate } from './persistence/typeorm-idempotency.gate';
 import { TypeOrmPaymentStore } from './persistence/typeorm-payment.store';
+import { TypeOrmPaymentStatusRepository } from './persistence/typeorm-payment-status.repository';
 import { TypeOrmRequeryGate } from './persistence/typeorm-requery.gate';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
@@ -86,7 +88,9 @@ import { PaymentsService } from './payments.service';
     PaymentOrchestrator,
     PaymentRequestContextLoader,
     PaymentsService,
+    TypeOrmPaymentStatusRepository,
+    { provide: PAYMENT_STATUS_PORT, useExisting: TypeOrmPaymentStatusRepository },
   ],
-  exports: [PaymentsService],
+  exports: [PaymentsService, PAYMENT_STATUS_PORT],
 })
 export class PaymentsModule {}

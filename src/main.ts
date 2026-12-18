@@ -5,6 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ValidationError } from './common/errors/errors';
+import { NoStoreInterceptor } from './common/http/no-store.interceptor';
 import { SerializationInterceptor } from './common/http/serialization.interceptor';
 import { PAYLINK_BEARER_AUTH } from './common/swagger/api-paylink-endpoint';
 
@@ -72,6 +73,10 @@ export function setupSwagger(app: Parameters<typeof SwaggerModule.setup>[1]): vo
 async function bootstrap(): Promise<void> {
   // rawBody enables HMAC verification for TopUpNet callbacks (FR-14).
   const app = await NestFactory.create(AppModule, { rawBody: true });
+  // Dynamic/authenticated responses must never be revalidated from a stale ETag.
+  // Swagger UI was serving a cached `[]` for GET /admin/promotions after data changed.
+  app.getHttpAdapter().getInstance().disable?.('etag');
+  app.getHttpAdapter().getInstance().set?.('etag', false);
   app.enableShutdownHooks();
   app.useGlobalPipes(
     new ValidationPipe({
@@ -84,7 +89,7 @@ async function bootstrap(): Promise<void> {
         }),
     }),
   );
-  app.useGlobalInterceptors(new SerializationInterceptor());
+  app.useGlobalInterceptors(new NoStoreInterceptor(), new SerializationInterceptor());
   setupSwagger(app);
   const config = app.get(ConfigService);
   const port = config.get<number>('port', 3000);
