@@ -1,4 +1,4 @@
-import { Logger, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Logger, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import Redis from 'ioredis';
@@ -12,7 +12,7 @@ import { BillerEntity } from '../billing/entities/biller.entity';
 import { RequeryWorkerService } from './requery.worker';
 import { REDIS_CLIENT } from './redis.tokens';
 import { RedisModule } from './redis.module';
-import { Inject } from '@nestjs/common';
+import { EventBus } from './event-bus';
 
 @Module({
   imports: [
@@ -33,6 +33,7 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
     private readonly notifications: NotificationsService,
     private readonly requery: RequeryWorkerService,
     private readonly dataSource: DataSource,
+    private readonly events: EventBus,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
 
@@ -62,8 +63,11 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
 
   private async tick(): Promise<void> {
     await this.releaseExpiredVelocityBlocks();
-    await this.requery.processDue(50);
-    await this.notifications.processDue(50);
+    const requery = await this.requery.processDue(50);
+    const notificationsCount = await this.notifications.processDue(50);
+    if (requery > 0 || notificationsCount > 0) {
+      await this.events.publish({ type: 'payment.requery.due', scheduleId: 'batch' }).catch(() => undefined);
+    }
   }
 
   private async releaseExpiredVelocityBlocks(): Promise<void> {

@@ -1,9 +1,11 @@
 import { BillerAdapterFactory } from '../../integrations/billers/biller-adapter.factory';
-import { BillingService, QuoteExpiredError } from './billing.service';
+import { BillingService, InquiryRequest, QuoteExpiredError } from './billing.service';
 import { DEFAULT_BILLERS } from './billers/biller.catalog';
 
 describe('BillingService inquiry/quotes (FR-7/FR-8/FR-16)', () => {
   const factory = new BillerAdapterFactory();
+  const inquire = (svc: BillingService, req: Omit<InquiryRequest, 'customerId'>) =>
+    svc.inquire({ ...req, customerId: '99' });
 
   it('lists active billers and hides disabled ones (FR-7)', async () => {
     const billers = DEFAULT_BILLERS.map((b) => (b.code === 'AQUACO' ? { ...b, active: false } : b));
@@ -15,7 +17,7 @@ describe('BillingService inquiry/quotes (FR-7/FR-8/FR-16)', () => {
 
   it('creates ElectroCo inquiry quote with fixed fee (FR-8.1)', async () => {
     const svc = BillingService.inMemory(factory, DEFAULT_BILLERS, []);
-    const res = await svc.inquire({
+    const res = await inquire(svc, {
       billerCode: 'ELECTROCO',
       subscriberIdentifier: '12345678',
       now: new Date('2026-12-01T10:00:00Z'),
@@ -28,16 +30,16 @@ describe('BillingService inquiry/quotes (FR-7/FR-8/FR-16)', () => {
 
   it('calculates TopUpNet percentage fee with min and HALF_UP (FR-8.2 / FR-16)', async () => {
     const svc = BillingService.inMemory(factory, DEFAULT_BILLERS, []);
-    const low = await svc.inquire({ billerCode: 'TOPUPNET', subscriberIdentifier: '01012345678', requestedAmount: '50.00' });
-    const mid = await svc.inquire({ billerCode: 'TOPUPNET', subscriberIdentifier: '01012345678', requestedAmount: '150.50' });
+    const low = await inquire(svc, { billerCode: 'TOPUPNET', subscriberIdentifier: '01012345678', requestedAmount: '50.00' });
+    const mid = await inquire(svc, { billerCode: 'TOPUPNET', subscriberIdentifier: '01012345678', requestedAmount: '150.50' });
     expect(low.quote.quotedFee).toBe('1.00');
     expect(mid.quote.quotedFee).toBe('2.26');
   });
 
   it('calculates NetCo tiered boundary fees (FR-8.2 / FR-16)', async () => {
     const svc = BillingService.inMemory(factory, DEFAULT_BILLERS, []);
-    const at200 = await svc.inquire({ billerCode: 'NETCO', subscriberIdentifier: 'cust2000', requestedAmount: '200.00' });
-    const above = await svc.inquire({ billerCode: 'NETCO', subscriberIdentifier: 'cust2000', requestedAmount: '200.01' });
+    const at200 = await inquire(svc, { billerCode: 'NETCO', subscriberIdentifier: 'cust2000', requestedAmount: '200.00' });
+    const above = await inquire(svc, { billerCode: 'NETCO', subscriberIdentifier: 'cust2000', requestedAmount: '200.01' });
     expect(at200.quote.quotedFee).toBe('2.00');
     expect(above.quote.quotedFee).toBe('4.00');
   });
@@ -46,7 +48,7 @@ describe('BillingService inquiry/quotes (FR-7/FR-8/FR-16)', () => {
     const svc = BillingService.inMemory(factory, DEFAULT_BILLERS, [
       { billerCode: 'NETCO', startDate: '2026-12-01', endDate: '2026-12-10', active: true },
     ]);
-    const res = await svc.inquire({
+    const res = await inquire(svc, {
       billerCode: 'NETCO',
       subscriberIdentifier: 'cust2000',
       requestedAmount: '200.00',
@@ -59,23 +61,23 @@ describe('BillingService inquiry/quotes (FR-7/FR-8/FR-16)', () => {
   it('rejects out-of-range single payment amount (FR-8.6)', async () => {
     const svc = BillingService.inMemory(factory, DEFAULT_BILLERS, []);
     await expect(
-      svc.inquire({ billerCode: 'TOPUPNET', subscriberIdentifier: '01012345678', requestedAmount: '4.99' }),
+      inquire(svc, { billerCode: 'TOPUPNET', subscriberIdentifier: '01012345678', requestedAmount: '4.99' }),
     ).rejects.toThrow(/outside the allowed single-payment limits/);
     await expect(
-      svc.inquire({ billerCode: 'TOPUPNET', subscriberIdentifier: '01012345678', requestedAmount: '10000.01' }),
+      inquire(svc, { billerCode: 'TOPUPNET', subscriberIdentifier: '01012345678', requestedAmount: '10000.01' }),
     ).rejects.toThrow(/outside the allowed single-payment limits/);
   });
 
   it('rejects expired quote (FR-8.4)', async () => {
     const svc = BillingService.inMemory(factory, DEFAULT_BILLERS, []);
-    const res = await svc.inquire({ billerCode: 'ELECTROCO', subscriberIdentifier: '12345678', now: new Date('2026-12-01T10:00:00Z') });
+    const res = await inquire(svc, { billerCode: 'ELECTROCO', subscriberIdentifier: '12345678', now: new Date('2026-12-01T10:00:00Z') });
     await expect(svc.assertQuoteUsable(res.quote.quoteId, new Date('2026-12-09T00:00:00Z'))).rejects.toThrow(QuoteExpiredError);
   });
 
   it('detects fee/total change at payment time for re-confirmation (FR-8/FR-16.6)', async () => {
     const promos = [{ billerCode: 'NETCO', startDate: '2026-12-01', endDate: '2026-12-10', active: true }];
     const svc = BillingService.inMemory(factory, DEFAULT_BILLERS, promos);
-    const res = await svc.inquire({
+    const res = await inquire(svc, {
       billerCode: 'NETCO',
       subscriberIdentifier: 'cust2000',
       requestedAmount: '200.00',

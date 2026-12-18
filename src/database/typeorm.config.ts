@@ -4,7 +4,6 @@ import { AppConfig } from '../config/configuration';
 import { AccountEntity } from '../modules/accounts/entities/account.entity';
 import { AuditLogEntity } from '../modules/audit/entities/audit-log.entity';
 import { AuthCredentialEntity } from '../modules/auth/entities/auth-credential.entity';
-import { OtpChallengeEntity } from '../modules/auth/entities/otp-challenge.entity';
 import { RefreshTokenEntity } from '../modules/auth/entities/refresh-token.entity';
 import { BillerInputFieldEntity } from '../modules/catalog/entities/biller-input-field.entity';
 import { BillerServiceEntity } from '../modules/catalog/entities/biller-service.entity';
@@ -28,7 +27,6 @@ export const DATABASE_ENTITIES = [
   WalletEntity,
   LedgerEntryEntity,
   AuditLogEntity,
-  OtpChallengeEntity,
   AuthCredentialEntity,
   RefreshTokenEntity,
   IdempotencyKeyEntity,

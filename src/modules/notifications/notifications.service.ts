@@ -6,6 +6,7 @@ import { NotificationEntity, NotificationKind } from './entities/notification.en
 import { NOTIFICATION_PROVIDER, NotificationProvider } from './notification-provider';
 import { ConsoleNotificationProvider } from './providers/console-notification.provider';
 import { REDIS_CLIENT } from '../worker/redis.tokens';
+import { EventBus } from '../worker/event-bus';
 
 export const NOTIFICATION_RETRY_DELAYS_SECONDS = [10, 45, 150] as const; // then give up
 
@@ -24,6 +25,7 @@ export class NotificationsService {
     private readonly notifications: Repository<NotificationEntity>,
     @Optional() @Inject(NOTIFICATION_PROVIDER) provider?: NotificationProvider,
     @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
+    @Optional() @Inject(EventBus) private readonly events?: EventBus,
   ) {
     this.provider = provider ?? new ConsoleNotificationProvider();
   }
@@ -50,6 +52,7 @@ export class NotificationsService {
           .execute();
       }
       await this.pushDueToRedis();
+      await this.events?.publish({ type: 'notification.due', notificationId: 'batch' });
     } catch (err) {
       // FR-22/23: notification failure must never affect payment state.
       this.logger.error(`Failed to enqueue notifications for ${input.paymentRef}: ${String(err)}`);

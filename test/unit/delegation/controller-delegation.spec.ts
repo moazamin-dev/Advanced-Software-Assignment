@@ -51,7 +51,6 @@ describe('Controller delegation paths (coverage)', () => {
       tokens: { accessToken: 'a', refreshToken: 'r', tokenType: 'Bearer', expiresIn: 900 },
     };
     const auth = {
-      requestRegistrationOtp: jest.fn().mockResolvedValue({ expiresAt: new Date(), resendAfterSeconds: 60 }),
       register: jest.fn().mockResolvedValue(result),
       login: jest.fn().mockResolvedValue(result),
       refresh: jest.fn().mockResolvedValue(result),
@@ -59,8 +58,7 @@ describe('Controller delegation paths (coverage)', () => {
     };
     const controller = new AuthController(auth as any);
 
-    await expect(controller.requestOtp({ mobile: '01000000000' } as any)).resolves.toMatchObject({ resendAfterSeconds: 60 });
-    await expect(controller.register({ mobile: '01000000000', otp: '123456', password: 'pw' } as any)).resolves.toMatchObject({ accessToken: 'a', tokenType: 'Bearer' });
+    await expect(controller.register({ mobile: '01000000000', password: 'pw' } as any)).resolves.toMatchObject({ accessToken: 'a', tokenType: 'Bearer' });
     await expect(controller.login({ mobile: '01000000000', password: 'pw' } as any)).resolves.toMatchObject({ refreshToken: 'r' });
     await expect(controller.refresh({ refreshToken: 'r' } as any)).resolves.toMatchObject({ expiresIn: 900 });
     await expect(controller.logout(actor, { refreshToken: 'r' } as any)).resolves.toBeUndefined();

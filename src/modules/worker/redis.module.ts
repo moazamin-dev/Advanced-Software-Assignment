@@ -2,6 +2,7 @@ import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { REDIS_CLIENT } from './redis.tokens';
+import { EventBus } from './event-bus';
 
 @Global()
 @Module({
@@ -17,8 +18,9 @@ import { REDIS_CLIENT } from './redis.tokens';
         return client;
       },
     },
+    EventBus,
   ],
-  exports: [REDIS_CLIENT],
+  exports: [REDIS_CLIENT, EventBus],
 })
 export class RedisModule implements OnApplicationShutdown {
   constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
