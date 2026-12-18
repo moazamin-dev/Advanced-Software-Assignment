@@ -21,7 +21,8 @@ export interface InquiryRequest {
   subscriberIdentifier: string;
   requestedAmount?: string;
   now?: Date;
-  customerId?: string; // TODO(auth): derive from authenticated principal
+  /** Authenticated account that owns the quote (customer, or agent acting for a customer). */
+  customerId: string;
 }
 
 export interface InquiryResponse {
@@ -205,7 +206,7 @@ export class BillingService {
     const total = principal.add(fee).roundToCents();
 
     const quote = this.quoteRepo!.create({
-      customerId: request.customerId ?? (await this.getPlaceholderCustomerId()),
+      customerId: request.customerId,
       billerId: biller.id,
       subscriberIdentifier: request.subscriberIdentifier,
       billAmount: principal.toString(),
@@ -344,16 +345,6 @@ export class BillingService {
     }
   }
 
-  private async getPlaceholderCustomerId(): Promise<string> {
-    const rows = await this.billerRepo!.manager.query(
-      `SELECT id FROM accounts WHERE mobile_number = $1 LIMIT 1`,
-      ['00000000000'],
-    );
-    if (!rows?.[0]?.id) {
-      throw new Error('Missing placeholder account. Run migrations/seed. TODO(auth): use authenticated customer.');
-    }
-    return String(rows[0].id);
-  }
 
   private validateSubscriberInput(biller: BillerEntity, payload: Record<string, unknown>): void {
     for (const field of this.inputFieldsFor(biller)) {
