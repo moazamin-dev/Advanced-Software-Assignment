@@ -34,6 +34,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Provision .env for the local stack
+        shell: bash
+        env:
+          PAYLINK_ENV_FILE: ${{ vars.PAYLINK_ENV_FILE }}
+        run: |
+          # actions/checkout cleans untracked files, so the gitignored .env is
+          # re-provisioned on every run from the path the runner operator set.
+          if [ ! -f .env ] && [ -n "${PAYLINK_ENV_FILE:-}" ] && [ -f "$PAYLINK_ENV_FILE" ]; then
+            cp "$PAYLINK_ENV_FILE" .env
+          fi
+          if [ ! -f .env ]; then
+            echo "::error::.env is missing. Set the PAYLINK_ENV_FILE repository variable to the provisioned .env path (a WSL path such as /mnt/c/Users/.../paylink.env on a Windows runner) or place .env in the runner workspace."
+            exit 1
+          fi
+
       - name: Deploy with health gate and rollback
         run: bash scripts/deploy-local.sh
 
