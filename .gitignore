@@ -2,6 +2,8 @@ node_modules/
 dist/
 coverage/
 .env
+.e2e.env
+.compose.env
 *.log
 backups/
 .deploy.lock

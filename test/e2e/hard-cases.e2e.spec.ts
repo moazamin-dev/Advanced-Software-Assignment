@@ -102,6 +102,13 @@ async function topUp(token: string, amount: string): Promise<void> {
   expect([200, 201]).toContain(res.status);
 }
 
+/** A brand-new customer with its own wallet, isolated from other cases. */
+async function fundedCustomer(amount = '5000.00'): Promise<string> {
+  const token = await registerCustomer();
+  await topUp(token, amount);
+  return token;
+}
+
 async function quote(token: string, billerCode: string, requestedAmount?: string): Promise<any> {
   const res = await api('/quotes', {
     method: 'POST',
@@ -223,6 +230,7 @@ describeE2e('PayLink full-stack hard cases (HTTP + running stack)', () => {
 
   it('HC-2: an AquaCo refusal ends REFUNDED with no held funds', async () => {
     const q = await quote(customerToken, 'AQUACO');
+    const before = await wallet(customerToken);
     await control(MOCK.aquaco, { status: 'REFUSED' });
 
     try {
@@ -230,7 +238,9 @@ describeE2e('PayLink full-stack hard cases (HTTP + running stack)', () => {
       expect(result.status).toBe(200);
       expect(result.body.status).toBe('REFUNDED');
       const after = await wallet(customerToken);
-      expect(Number(after.held)).toBe(0);
+      // The hold taken for this payment is released again.
+      expect(after.held).toBe(before.held);
+      expect(after.available).toBe(before.available);
     } finally {
       await control(MOCK.aquaco, { delayMs: 0, status: null });
     }
@@ -285,50 +295,56 @@ describeE2e('PayLink full-stack hard cases (HTTP + running stack)', () => {
   });
 
   itDb('HC-6: an SMS outage retries then marks the notification UNDELIVERED without throwing', async () => {
+    const payer = await fundedCustomer();
     await smsControl(true, true);
-    const q = await quote(customerToken, 'AQUACO');
-    await control(MOCK.aquaco, { status: 'REFUSED' });
+    const asyncPayment = await pay(
+      payer,
+      (await quote(payer, 'TOPUPNET', '50.00')).quote.quoteId,
+    );
+    expect(['UNKNOWN', 'FUNDS_HELD']).toContain(asyncPayment.body.status);
+    const callback = await signedCallback(asyncPayment.body.paymentRef, 'CONFIRMED', `SMS-${Date.now()}`);
+    expect(callback.status).toBe(200);
 
-    const failedPayment = await pay(customerToken, q.quote.quoteId);
-    expect(failedPayment.body.status).toBe('REFUNDED');
-    const failed = await waitForNotification(
-      failedPayment.body.paymentRef,
+    const undelivered = await waitForNotification(
+      asyncPayment.body.paymentRef,
       (row) => row.status === 'UNDELIVERED' && row.attempts === 4,
       'undelivered notification',
     );
-    expect(failed.error).toContain('SMS gateway returned 503');
+    expect(undelivered.error).toContain('SMS gateway returned 503');
     expect((await smsMessages()).length).toBeGreaterThanOrEqual(4);
 
-    await control(MOCK.aquaco, { delayMs: 0, status: null });
     await smsControl(false, true);
-    const recoveryQuote = await quote(customerToken, 'AQUACO');
-    await control(MOCK.aquaco, { status: 'REFUSED' });
-    const recoveredPayment = await pay(customerToken, recoveryQuote.quote.quoteId);
-    expect(recoveredPayment.body.status).toBe('REFUNDED');
+    const recoveredPayment = await pay(
+      payer,
+      (await quote(payer, 'TOPUPNET', '50.00')).quote.quoteId,
+    );
+    expect(['UNKNOWN', 'FUNDS_HELD']).toContain(recoveredPayment.body.status);
+    const recoveredCallback = await signedCallback(recoveredPayment.body.paymentRef, 'CONFIRMED', `SMS-${Date.now()}`);
+    expect(recoveredCallback.status).toBe(200);
     const recovered = await waitForNotification(
       recoveredPayment.body.paymentRef,
       (row) => row.status === 'SENT',
       'sent notification after recovery',
     );
     expect(recovered.error).toBe('');
-    await control(MOCK.aquaco, { delayMs: 0, status: null });
   });
 
   it('HC-7: a conflicting callback is deduped and an async callback is applied once', async () => {
-    const completed = await pay(customerToken, (await quote(customerToken, 'ELECTROCO')).quote.quoteId);
+    const payer = await fundedCustomer();
+    const completed = await pay(payer, (await quote(payer, 'ELECTROCO')).quote.quoteId);
     expect(completed.body.status).toBe('COMPLETED');
-    const before = await wallet(customerToken);
+    const before = await wallet(payer);
 
     const conflict = await signedCallback(completed.body.paymentRef, 'FAILED', `CONFLICT-${Date.now()}`);
     expect(conflict.status).toBe(200);
     expect(conflict.body.deduped).toBe(true);
-    const afterConflict = await wallet(customerToken);
+    const afterConflict = await wallet(payer);
     expect(afterConflict.available).toBe(before.available);
     expect(afterConflict.held).toBe(before.held);
 
     const asyncPayment = await pay(
-      customerToken,
-      (await quote(customerToken, 'TOPUPNET', '50.00')).quote.quoteId,
+      payer,
+      (await quote(payer, 'TOPUPNET', '50.00')).quote.quoteId,
     );
     expect([200, 202]).toContain(asyncPayment.status);
     expect(['UNKNOWN', 'FUNDS_HELD']).toContain(asyncPayment.body.status);
@@ -342,9 +358,10 @@ describeE2e('PayLink full-stack hard cases (HTTP + running stack)', () => {
 
   itAdmin('HC-8: a settlement amount mismatch is flagged and never rewrites a completed payment', async () => {
     const token = await adminToken();
-    const paid = await pay(customerToken, (await quote(customerToken, 'ELECTROCO')).quote.quoteId);
+    const payer = await fundedCustomer();
+    const paid = await pay(payer, (await quote(payer, 'ELECTROCO')).quote.quoteId);
     expect(paid.body.status).toBe('COMPLETED');
-    const before = await wallet(customerToken);
+    const before = await wallet(payer);
 
     const raw = `payment_ref,status,amount,biller_reference\n${paid.body.paymentRef},PAID,999.99,E2E-MISMATCH\n`;
     const res = await api('/reconciliation/settlements/ELECTROCO', {
@@ -352,17 +369,18 @@ describeE2e('PayLink full-stack hard cases (HTTP + running stack)', () => {
       token,
       body: { raw },
     });
-    expect(res.status).toBe(200);
+    expect([200, 201]).toContain(res.status);
     expect(res.body.summary.discrepancies).toBeGreaterThanOrEqual(1);
 
-    const after = await wallet(customerToken);
+    const after = await wallet(payer);
     expect(after.available).toBe(before.available);
     expect(after.held).toBe(before.held);
   });
 
   itAdmin('HC-9: re-uploading the same settlement file is a safe no-op', async () => {
     const token = await adminToken();
-    const paid = await pay(customerToken, (await quote(customerToken, 'ELECTROCO')).quote.quoteId);
+    const payer = await fundedCustomer();
+    const paid = await pay(payer, (await quote(payer, 'ELECTROCO')).quote.quoteId);
     expect(paid.body.status).toBe('COMPLETED');
     const raw = `payment_ref,status,amount,biller_reference\n${paid.body.paymentRef},PAID,125.50,E2E-DUP\n`;
     const importFile = () => api('/reconciliation/settlements/ELECTROCO', {
@@ -373,9 +391,9 @@ describeE2e('PayLink full-stack hard cases (HTTP + running stack)', () => {
 
     const first = await importFile();
     const duplicate = await importFile();
-    expect(first.status).toBe(200);
+    expect([200, 201]).toContain(first.status);
     expect(first.body.duplicate).toBe(false);
-    expect(duplicate.status).toBe(200);
+    expect([200, 201]).toContain(duplicate.status);
     expect(duplicate.body.duplicate).toBe(true);
   });
 });

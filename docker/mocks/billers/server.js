@@ -57,8 +57,9 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { status: status('CONFIRMED'), billerReference: `ECO-${Date.now()}`, paylinkReference: body.paylinkReference });
   }
 
-  // AquaCo SOAP/XML (very small mock)
-  if (name === 'aquaco' && method === 'POST' && url.pathname === '/wsdl') {
+  // AquaCo SOAP/XML (very small mock). Accepts any POST path: the real client
+  // posts to /AquaCoService while docs/older configs use /wsdl.
+  if (name === 'aquaco' && method === 'POST') {
     const raw = await readBody(req);
     if (raw.includes('Inquiry')) {
       return sendXml(res, 200, `<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><InquiryResponse xmlns="http://aquaco.local/ws"><quoteId>AQUA-Q-${Date.now()}</quoteId><billAmountPiasters>9850</billAmountPiasters><expiresAt>${new Date(Date.now()+86400000).toISOString()}</expiresAt></InquiryResponse></soap:Body></soap:Envelope>`);
