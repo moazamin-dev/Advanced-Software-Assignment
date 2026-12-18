@@ -59,7 +59,6 @@ After the rollback, `paylink-api` was `Up (healthy)` and `GET /health` returned
 
 ## Remaining for a fully verified main-branch deploy
 
-`main` (`51d343e`) still has both build defects and no registered runner.
-After this branch merges and the `[self-hosted, paylink-local]` runner is
-registered (token required), the `Local Deploy` workflow on `main` will produce
-the hosted-run evidence.
+`main` (`51d343e`) still has both build defects. After this branch merges, rerun
+`bash scripts/deploy-local.sh` from a `main` checkout to produce the same evidence
+on the final branch.

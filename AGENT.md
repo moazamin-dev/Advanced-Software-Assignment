@@ -129,7 +129,7 @@ PayLink is an Egyptian bill-payment and digital-wallet backend. Customers and ag
 
 **Done in this slice:** OpenAPI/Swagger, ADRs, the ElectroCo v2 proof, the hard-case suites, coverage thresholds and the local CD script/workflow.
 
-**Open follow-ups:** Phase 2 report PDF export, 8-minute demo video, registering/running the `[self-hosted, paylink-local]` runner, and the `final` tag/push.
+**Open follow-ups:** Phase 2 report PDF export, 8-minute demo video, and the `final` tag/push.
 
 ---
 
@@ -311,7 +311,7 @@ Append-only, same transaction as money/admin action; denied attempts separate; n
 ### 5.4 Git / CI Discipline
 
 - CI gate: `npm ci -> lint -> build -> test --coverage (thresholds) -> coverage:domain`, production image build, compose config, stack smoke, `/health`.
-- CD: hosted `.github/workflows/cd.yml` stays manual (`workflow_dispatch`) until GHCR/server secrets are configured; local deployment runs on push to `main` through `.github/workflows/deploy-local.yml` (self-hosted `[self-hosted, paylink-local]` runner) or manually via `bash scripts/deploy-local.sh`. Rollback is automatic on failed health check; the schema is not rolled back.
+- CD: hosted `.github/workflows/cd.yml` stays manual (`workflow_dispatch`) until GHCR/server secrets are configured; local deployment runs `bash scripts/deploy-local.sh` on the machine hosting the Compose stack. Rollback is automatic on failed health check; the schema is not rolled back.
 - Dependabot updates npm/Docker/Compose/Actions weekly.
 - Branch workflow: do not push until explicitly approved with target branch.
 
@@ -356,7 +356,7 @@ Production image uses non-root `node`, `tini`, healthcheck, resource limits; Com
 
 ### 6.4 CI/CD Commands (reference)
 
-CI `.github/workflows/ci.yml` runs on push/PR with coverage thresholds and the domain gate. Hosted CD `.github/workflows/cd.yml` is manual (`workflow_dispatch`). Local CD `.github/workflows/deploy-local.yml` runs on push to `main` on a self-hosted runner; the equivalent manual command is `bash scripts/deploy-local.sh` (build -> migrate -> health gate -> automatic image rollback). Full runbook: `docs/deployment.md`.
+CI `.github/workflows/ci.yml` runs on push/PR with coverage thresholds and the domain gate. Hosted CD `.github/workflows/cd.yml` is manual (`workflow_dispatch`). Local deployment is `bash scripts/deploy-local.sh` on the machine hosting the Compose stack (build -> migrate -> health gate -> automatic image rollback). Full runbook: `docs/deployment.md`.
 
 ---
 
@@ -385,6 +385,7 @@ Append a new row for every architectural/dependency/API/schema/directory/workflo
 
 | Date (UTC) | Agent / Author | Change | Files |
 |---|---|---|---|
+| 2026-12-18 | OpenCode | Dropped the self-hosted runner path: the brief accepts local deployment via Compose on a team laptop, so removed the runner package from the machine, deleted `.github/workflows/deploy-local.yml`, and updated the deployment docs/report to describe the manual health-gated deploy script only. The Docker stack is unaffected. Historical log rows below are kept as-is (append-only log). | `.github/workflows/deploy-local.yml`, `docs/{deployment.md,deploy-local-evidence.md,deployment-comparison.md,phase2-report.md}`, `README.md`, `AGENT.md` |
 | 2026-12-18 | OpenCode | Completed Phase 2 checklist #9 (and #6's changed-files list). Added `docs/phase2-report.md` (architecture overview, 5-pattern catalogue with before/AI answer/critique/final code, test and coverage results, pipeline + local deploy description, exact ElectroCo v2 changed files, AI lessons, limitations), `docs/deployment-comparison.md` (local laptop vs cloud VM vs managed containers: cost/scaling/risk), 6 Phase 2 entries to `docs/prompt-log.md` (all corrected or rejected), and a true two-command clean-run flow (`npm run setup` generates `.env` secrets; `npm run stack:up` starts DB/Redis, migrates, then starts the stack) via `scripts/setup-env.js` and `scripts/stack-up.js`. Removed stale OTP variables from `.env.example`. | `docs/{phase2-report.md,deployment-comparison.md,prompt-log.md}`, `scripts/{setup-env.js,stack-up.js}`, `package.json`, `README.md`, `.env.example`, `AGENT.md` |
 | 2026-12-18 | OpenCode | Worked on Phase 2 checklist #8 (local deploy). Fixed two production-build defects: `tsconfig.build.json` now sets `rootDir: ./src` + `include: ["src/**/*.ts"]` (previously `dist/src/main.js`, breaking `migration:run:prod` and `CMD node dist/main.js`), and the incremental build info moved to `dist/` and is ignored in `.gitignore`/`.dockerignore` (a root-level `tsconfig.build.tsbuildinfo` was copied into the Docker context and made `tsc` skip emit). Verified `scripts/deploy-local.sh` end to end: clean migrate + healthy deploy tagged `paylink-api:local-d3a89ab`, and a forced health-gate failure restored `paylink-api:local-rollback` with the API healthy again. Installed the v2.339.1 self-hosted runner package at `C:\Users\Asus\actions-runner` and documented registration; runner registration and the main-branch workflow evidence remain pending a GitHub registration token. Added `PAYLINK_ENV_FILE` provisioning to `deploy-local.yml` because checkout cleans the gitignored `.env`. | `tsconfig.build.json`, `.dockerignore`, `.gitignore`, `.github/workflows/deploy-local.yml`, `docs/{deployment.md,deploy-local-evidence.md}`, `AGENT.md` |
 | 2026-12-18 | OpenCode | Added full-stack integration/E2E evidence and load testing (Phase 2 checklist #5). New opt-in Jest E2E suite (`npm run test:e2e`) drives all 8 hard cases plus settlement mismatch/duplicate over the running Compose stack (API + worker + PostgreSQL + Redis + mock billers/SMS); mock billers gained a `/__control` scenario endpoint for timeout/refusal injection; an HTTP SMS gateway provider (used when `SMS_GATEWAY_URL` is set) and a mock SMS service make the SMS-outage retry/`UNDELIVERED` path testable end to end; `scripts/load-test.js` (`npm run test:load`) measures health/wallet/quote under concurrency with p95 and error-rate thresholds. Jest thresholds unchanged. Verification: `npm run lint`, `npm run build`, `npm test -- --ci --coverage --runInBand` (55 suites / 317 tests), `npm run coverage:domain` (78.93% statements / 79.75% lines, 89 files), `npm run test:e2e` (9/9 passed; evidence in `docs/e2e-results.txt`), `npm run test:load` (10 VUs / 20 s, 380 rps, 0% errors, p95 quote 65.5 ms; evidence in `docs/load-test-results.json`). | `test/e2e/hard-cases.e2e.spec.ts`, `jest.e2e.config.js`, `scripts/e2e-hard-cases.sh`, `scripts/load-test.js`, `docker/mocks/billers/server.js`, `docker/mocks/sms/server.js`, `docker-compose.yaml`, `src/modules/notifications/{notifications.module.ts,notifications.service.ts,providers/http-sms-notification.provider.ts}`, `test/unit/notifications/http-sms-notification.provider.spec.ts`, `.env.example`, `.gitignore`, `package.json`, `docs/{testing-evidence.md,e2e-results.txt,load-test-results.json}`, `AGENT.md` |

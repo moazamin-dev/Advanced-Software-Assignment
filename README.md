@@ -117,5 +117,5 @@ If a migration must be reversed, restore the latest pre-migration dump from `${B
 - `docs/deployment-comparison.md` - local deployment vs two cloud options
 - `docs/testing-evidence.md` - TDD cycles, hard cases, E2E and load evidence
 - `docs/electroco-v2-proof.md` - ElectroCo v2 change isolation and exact changed files
-- `docs/deployment.md` - local runner, deploy and rollback runbook
+- `docs/deployment.md` - local deploy and rollback runbook
 - `docs/adr/` - architecture decision records

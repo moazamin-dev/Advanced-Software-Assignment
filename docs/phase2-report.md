@@ -15,8 +15,8 @@ PayLink is a bill-payment and wallet backend for Egypt. A customer (or an agent 
 for a customer) tops up a wallet, inquires about a bill, and pays it through one of four
 biller protocols while the platform holds funds, charges a fee, and keeps an immutable
 ledger. The system is a modular monolith deployed with Docker Compose, tested by Jest
-(55 suites / 317 tests) and a full-stack E2E suite, and deployed locally on `main` by a
-GitHub Actions workflow with a health gate and rollback.
+(55 suites / 317 tests) and a full-stack E2E suite, and deployed locally with a
+health-gated script that rolls back the API image on failure.
 
 The Phase 2 change request (ElectroCo API v2: renamed fields, piasters, signed requests)
 was absorbed inside the ElectroCo integration folder plus configuration; no payment,
@@ -268,19 +268,14 @@ coverage artifact -> build the production image -> `docker compose config` -> st
 full stack with `--wait` -> smoke test API and mock billers -> logs on failure ->
 tear down.
 
-**Local deployment (`.github/workflows/deploy-local.yml`), on push to `main` or manual:**
-the CI job runs first; then the `Deploy main locally` job runs on
-`[self-hosted, paylink-local]`, provisions the gitignored `.env` from the
-`PAYLINK_ENV_FILE` repository variable, runs `bash scripts/deploy-local.sh` and prints
-`docker compose ps`.
-
-`deploy-local.sh` records the running API image as `paylink-api:local-rollback`, builds
-API/worker/migration images, starts PostgreSQL/Redis, applies migrations, restarts the
-API and worker, waits for `GET /health`, and restores the recorded image on any failure.
-Rollback is documented in `docs/deployment.md`. Verified evidence
+**Local deployment (`scripts/deploy-local.sh`, Compose on the team laptop):**
+records the running API image as `paylink-api:local-rollback`, builds
+API/worker/migration images, starts PostgreSQL/Redis, applies migrations, restarts
+the API and worker, waits for `GET /health`, and restores the recorded image on
+any failure. Rollback is documented in `docs/deployment.md`. Verified evidence
 (`docs/deploy-local-evidence.md`): a healthy deploy tagged `paylink-api:local-d3a89ab`,
-then a forced health-gate failure that restored `paylink-api:local-rollback` and left the
-API healthy.
+then a forced health-gate failure that restored `paylink-api:local-rollback` and left
+the API healthy.
 
 ## 7. Change request: ElectroCo API v2
 
@@ -340,8 +335,6 @@ course asks for at the individual discussion.
   `SMS_GATEWAY_URL` is set.
 - The event evolution is at "Redis Streams transport with PostgreSQL as source of truth";
   a transactional outbox and consumer groups are the documented next stage.
-- Self-hosted runner registration needs a one-time GitHub token; the runner package is
-  installed on the deployment machine.
 
 ## Appendix: reproduce
 

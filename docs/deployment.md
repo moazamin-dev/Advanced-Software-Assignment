@@ -4,21 +4,19 @@
 
 | Environment | Trigger | Where it runs | Image |
 |---|---|---|---|
-| Local | push to `main` (or manual) | the machine hosting the local stack | built from the checkout |
+| Local | manual (`bash scripts/deploy-local.sh`) | the machine hosting the local stack | built from the checkout |
 | Staging | `cd.yml` (workflow_dispatch; hosted triggers parked) | staging server over SSH | GHCR digest |
 | Production | `cd.yml` on a `v*.*.*` tag after approval | production server over SSH | the same GHCR digest promoted from staging |
 
-## Local deployment (no hosted runner)
+## Local deployment (Compose on the team laptop)
 
-`.github/workflows/deploy-local.yml` runs on a self-hosted runner with labels
-`[self-hosted, paylink-local]` and calls:
+Local deployment runs on the machine hosting the Docker Compose stack:
 
 ```bash
 bash scripts/deploy-local.sh
 ```
 
-The script is also the manual fallback and is safe to run from the repository
-root:
+The script is safe to run from the repository root and performs:
 
 1. records the running API image as `paylink-api:local-rollback`
 2. builds the API, worker and migration images
@@ -30,35 +28,6 @@ root:
 Requirements: Docker + Compose v2, `curl`, and a provisioned `.env`
 (`cp .env.example .env`, fill secrets; never commit it).
 
-### Self-hosted runner setup
-
-The runner package is installed on this machine at `C:\Users\Asus\actions-runner`
-(v2.339.1, Windows x64). Registration is the only remaining manual step because
-it needs a one-time token from GitHub:
-
-1. Open the repository on GitHub → Settings → Actions → Runners → New
-   self-hosted runner (Windows), or call the registration-token API with an
-   admin token.
-2. Register with the `paylink-local` label (`self-hosted` is automatic):
-
-   ```powershell
-   cd C:\Users\Asus\actions-runner
-   .\config.cmd --url https://github.com/moazamin-dev/Advanced-Software-Assignment `
-     --token <REGISTRATION_TOKEN> --name paylink-local --labels paylink-local --work _work
-   ```
-
-3. Run it interactively with `.\run.cmd`, or install it as a service
-   (`.\svc.cmd install` then `.\svc.cmd start`, needs an elevated shell).
-
-The runner needs `docker`, `curl` and `bash` on PATH. On this Windows machine
-`bash` is WSL bash, which reaches Docker Desktop through its integration.
-
-The deploy workflow needs the `.env` on every run because `actions/checkout`
-cleans untracked files. Set the repository variable `PAYLINK_ENV_FILE` to the
-provisioned file's path as seen by bash (for example
-`/mnt/c/Users/Asus/paylink-deploy.env`); the workflow copies it into the
-workspace before deploying.
-
 ### Deploy and rollback evidence
 
 Verified locally on 2026-12-18 at commit `d3a89ab` with
@@ -67,8 +36,6 @@ migration step applied cleanly, the API became healthy and was tagged
 `paylink-api:local-d3a89ab`; a second run forced the health gate to fail
 (`HEALTH_URL=http://127.0.0.1:1/health`) and the script restored the recorded
 `paylink-api:local-rollback` image, after which `/health` returned 200 again.
-The GitHub-hosted `deploy-local.yml` run on `main` still needs the registered
-runner plus this branch merged.
 
 ### Rollback
 
