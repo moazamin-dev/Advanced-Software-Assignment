@@ -1,0 +1,173 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PayLink</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="side">
+      <div class="brand">
+        <div class="logo">P</div>
+        <div><div class="brand-name">PayLink</div><div class="brand-sub">bill pay, made simple</div></div>
+      </div>
+      <nav class="snav">
+        <button class="slink on" data-view="dashboard">Dashboard</button>
+        <button class="slink" data-view="pay">Pay a bill</button>
+        <button class="slink" data-view="wallet">Wallet</button>
+        <button class="slink" data-view="activity">Activity</button>
+      </nav>
+      <div class="side-foot">
+        <div class="mini-card">
+          <div class="mini-label">API status</div>
+          <div id="apiStatus" class="status-pill pending">checking...</div>
+        </div>
+        <a class="slink ghost" href="/docs" target="_blank" rel="noopener">API docs ↗</a>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="top">
+        <div>
+          <p class="eyebrow">Fast. Clear. Confirmed.</p>
+          <h1 id="pageTitle">Dashboard</h1>
+        </div>
+        <div class="top-right">
+          <div id="userBadge" class="user-badge hidden">
+            <span class="avatar" id="avatar">U</span>
+            <span id="whoTop"></span>
+          </div>
+          <button id="logoutBtn" class="btn btn-ghost hidden">Log out</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div id="msg" class="msg-wrap"></div>
+
+        <section id="view-dashboard" class="view">
+          <div class="stats">
+            <div class="card stat accent">
+              <div class="stat-label">Available balance</div>
+              <div class="stat-value"><span class="n" id="balance">0.00</span> <small>EGP</small></div>
+              <div class="stat-foot" id="balanceFoot">Sign in to load your wallet</div>
+            </div>
+            <div class="card stat">
+              <div class="stat-label">Last payment</div>
+              <div class="stat-value sm" id="lastPayment">—</div>
+              <div class="stat-foot">Accepted by biller instantly</div>
+            </div>
+            <div class="card stat">
+              <div class="stat-label">Account</div>
+              <div class="stat-value sm" id="accountState">Guest</div>
+              <div class="stat-foot" id="accountFoot">Create an account or sign in</div>
+            </div>
+          </div>
+
+          <div class="grid two">
+            <div class="card">
+              <div class="card-head"><h2>Account</h2><span class="chip" id="authChip">signed out</span></div>
+              <p class="mu">Sign in to pay bills and manage your wallet.</p>
+              <div class="tabs">
+                <button class="tab on" id="tabLogin">Login</button>
+                <button class="tab" id="tabRegister">Create account</button>
+              </div>
+              <div class="form-grid">
+                <label id="nameWrap" class="hidden">Full name<input id="fullName" placeholder="e.g. Sara Ahmed" autocomplete="name" /></label>
+                <label>Mobile number<input id="mobile" inputmode="numeric" placeholder="01xxxxxxxxx" autocomplete="username" /></label>
+                <label>Password<input id="password" type="password" placeholder="Your password" autocomplete="current-password" /></label>
+              </div>
+              <div class="row">
+                <button class="btn btn-main" id="authBtn">Login</button>
+                <span class="mu" id="authHint">Use the mobile number you registered with.</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h2>Quick pay</h2><span class="chip chip-green">instant</span></div>
+              <p class="mu">Pick a biller, confirm the amount, pay. Done.</p>
+              <div id="billerTiles" class="biller-tiles"><div class="mu">Loading billers...</div></div>
+              <div class="row" style="margin-top:10px">
+                <button class="btn btn-main" id="goPayBtn">Go to payment →</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-pay" class="view hidden">
+          <div class="grid two">
+            <div class="card">
+              <div class="card-head"><h2>1. Bill details</h2><span class="chip">step 1</span></div>
+              <label>Biller
+                <select id="biller"></select>
+              </label>
+              <div class="form-grid" style="margin-top:10px">
+                <label>Service code<input id="serviceCode" placeholder="ELECTRICITY" /></label>
+                <label>Account / mobile number<input id="subscriber" placeholder="Biller account or phone number" /></label>
+              </div>
+              <label id="amountWrap" style="margin-top:10px">Amount (EGP) <span class="mu">(needed for top-up)</span>
+                <input id="requestedAmount" inputmode="decimal" placeholder="e.g. 50.00" />
+              </label>
+              <div class="row">
+                <button class="btn" id="quoteBtn">Get amount</button>
+                <button class="btn btn-main" id="payBtn">Pay now</button>
+              </div>
+              <p class="mu">Payment is sent to the biller and accepted immediately when confirmed.</p>
+            </div>
+
+            <div class="card receipt" id="receiptCard">
+              <div class="card-head"><h2>2. Quote & receipt</h2><span class="chip" id="receiptChip">no quote</span></div>
+              <div id="quoteBox" class="receipt-body">
+                <div class="empty">
+                  <div class="empty-icon">₪</div>
+                  <div class="empty-title">No quote yet</div>
+                  <div class="mu">Choose a biller and press “Get amount”.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-wallet" class="view hidden">
+          <div class="grid two">
+            <div class="card">
+              <div class="card-head"><h2>Wallet balance</h2><button class="btn btn-small" id="refreshBtn">Refresh</button></div>
+              <div class="big-balance"><span class="n" id="balance2">0.00</span> <span class="cur">EGP</span></div>
+              <p class="mu">Available to pay bills right now.</p>
+              <div class="divider"></div>
+              <h3>Quick top-up (demo card)</h3>
+              <p class="mu">Add funds to test payments. Uses a test card number.</p>
+              <div class="form-grid">
+                <label>Amount (EGP)<input id="topupAmount" inputmode="decimal" placeholder="100.00" value="100.00" /></label>
+                <label>Test card number<input id="topupPan" inputmode="numeric" placeholder="4111111111111111" value="4111111111111111" /></label>
+              </div>
+              <div class="row"><button class="btn btn-main" id="topupBtn">Add funds</button></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2>Recent wallet activity</h2><button class="btn btn-small" id="historyBtn">Load</button></div>
+              <div id="historyBox" class="history-list"><div class="mu">Sign in and load your history.</div></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-activity" class="view hidden">
+          <div class="card">
+            <div class="card-head"><h2>Activity</h2><span class="mu">What happened in this session</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Time</th><th>Action</th><th>Details</th><th>Status</th></tr></thead>
+                <tbody id="log"><tr><td colspan="4" class="mu">No activity yet. Sign in or make a payment.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

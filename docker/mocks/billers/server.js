@@ -70,7 +70,7 @@ const server = http.createServer(async (req, res) => {
     return sendXml(res, 200, `<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><StatusResponse xmlns="http://aquaco.local/ws"><status>${status('CONFIRMED')}</status><billerReference>AQUA-${Date.now()}</billerReference></StatusResponse></soap:Body></soap:Envelope>`);
   }
 
-  // TopUpNet async REST
+  // TopUpNet async REST (default: accept immediately/confirm for demo; /__control can force PENDING)
   if (name === 'topupnet' && method === 'POST' && url.pathname === '/v2/topup/inquiry') {
     const body = JSON.parse((await readBody(req)) || '{}');
     const amount = String(body.inputFields?.requestedAmount ?? '50.00');
@@ -79,13 +79,15 @@ const server = http.createServer(async (req, res) => {
   }
   if (name === 'topupnet' && method === 'POST' && url.pathname === '/v2/topup/payment') {
     const body = JSON.parse((await readBody(req)) || '{}');
-    return sendJson(res, 200, { status: status('PENDING'), paylinkReference: body.paylinkReference });
+    const st = status('CONFIRMED');
+    const tx = `TOP-${Date.now()}`;
+    return sendJson(res, 200, { status: st, transactionId: tx, billerReference: tx, paylinkReference: body.paylinkReference });
   }
   if (name === 'topupnet' && method === 'POST' && url.pathname === '/v2/topup/status') {
     const body = JSON.parse((await readBody(req)) || '{}');
-    return sendJson(res, 200, { status: status('PENDING'), paylinkReference: body.paylinkReference });
+    const st = status('CONFIRMED');
+    return sendJson(res, 200, { status: st, transactionId: `TOP-${Date.now()}`, paylinkReference: body.paylinkReference });
   }
-
   // legacy fallback
   if (method === 'POST' && url.pathname === '/inquiry') {
     const raw = await readBody(req);
