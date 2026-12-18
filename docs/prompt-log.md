@@ -19,6 +19,23 @@ This document records the structured prompts used with Claude to generate and re
 
 ---
 
+## Phase 2 Prompt Log
+
+Phase 2 entries use the same table format. Each was reviewed, reproduced and corrected before merge; the verdicts below are the honest outcome.
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict (accepted, fixed, rejected) and why |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-18 | Team (DevOps) | Build / deploy | OpenCode (SubQ Savant 1.4) | "Make the production image usable by the migrate service and the local deploy script." | Kept the existing `tsconfig.build.json` and only checked that `npm run build` worked on the host. | **Fixed.** The image emitted `dist/src/main.js`, so the migrate container failed with "Unable to open file /app/dist/database/data-source.js". Added `rootDir: ./src` + `include`, then found a root `tsconfig.build.tsbuildinfo` was copied into the Docker context and made `tsc` skip emit; moved it under `dist/` and ignored it in `.gitignore`/`.dockerignore`. |
+| 2026-12-18 | Team (QA) | Testing | OpenCode (SubQ Savant 1.4) | "Add a full-stack E2E suite for all 8 hard cases against the running Compose stack." | First suite exported variables from Git Bash and expected a synchronous `COMPLETED` payment to enqueue an SMS. | **Fixed.** Exported variables do not reach native `node.exe` on Windows, so the suite silently skipped; values now pass through `.e2e.env`. Notifications are enqueued by callback/reconciliation paths, so HC-6 now uses a TopUpNet callback. |
+| 2026-12-18 | Team (QA) | Testing | OpenCode (SubQ Savant 1.4) | "AQUACO quotes return 503 against the mock; is it the 10 s timeout?" | Suggested checking the adapter timeout and the SOAP envelope. | **Fixed.** The timeout was a red herring: the mock only served `POST /wsdl` while the client posts `/AquaCoService`. The mock now accepts any POST path for AquaCo. |
+| 2026-12-18 | Team (Payments) | Implementation | OpenCode (SubQ Savant 1.4) | "Wire the payer into `POST /payments`." | Read `payerId` from the request body and pass it to the orchestrator. | **Rejected.** The payer must be the authenticated principal, otherwise a customer could pay from another wallet. Removed `payerId` from the DTO and derive it from the actor. |
+| 2026-12-18 | Team (Auth) | Implementation | OpenCode (SubQ Savant 1.4) | "Keep registration on the OTP challenge flow." | Kept the OTP challenge/verify steps in registration. | **Rejected.** The Phase 2 decision was to remove OTP; registration now creates the account, credential, wallet and tokens directly. |
+| 2026-12-18 | Team (Architecture) | Architecture | OpenCode (SubQ Savant 1.4) | "Is PostgreSQL plus Redis hints enough for the required event-driven evolution of Notifications and Reconciliation?" | Said the existing worker polling already made the design event-driven. | **Fixed.** Polling is not event transport. Added an `EventBus` publishing `notification.due`, `payment.requery.due` and `reconciliation.imported` to the `paylink:events` Redis Stream, while PostgreSQL stays the source of truth (ADR-0011). |
+
+Phase 2 totals: 6 entries, all 6 corrected or rejected. Combined with Phase 1, the log has 14 entries.
+
+---
+
 ## Summary of Key Ambiguities Resolved During Phase 1 Prompting
 
 To ensure full traceability between our Prompt Log and `/docs/requirements.md`, the table below summarizes the key domain ambiguities surfaced by Claude during Prompts 1 and 2 and the engineering decisions we locked in:
