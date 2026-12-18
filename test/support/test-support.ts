@@ -26,7 +26,6 @@ import type {
   LedgerRepository,
   NewAccount,
   NewLedgerEntry,
-  OtpRecord,
   RefreshTokenRecord,
   WalletsRepository,
 } from '@app/common/contracts/repositories';
@@ -41,7 +40,6 @@ import type {
 } from '@app/common/contracts/views';
 import { DomainError, DuplicateMobileError, ErrorCode } from '@app/common/errors/errors';
 import { Money } from '@app/common/money/money';
-import type { OtpDeliveryPort } from '@app/modules/auth/otp.service';
 
 export class FixedClock implements ClockPort {
   private current: Date;
@@ -352,10 +350,8 @@ export class InMemoryAuditRepository implements AuditRepository {
 
 export class InMemoryAuthRepository implements AuthRepository {
   private tokenSeq = 1;
-  private otpSeq = 1;
   credentials: CredentialRecord[] = [];
   refreshTokens: RefreshTokenRecord[] = [];
-  otps: OtpRecord[] = [];
 
   constructor(private readonly clock: ClockPort = new FixedClock()) {}
 
@@ -469,76 +465,20 @@ export class InMemoryAuthRepository implements AuthRepository {
     }
   }
 
-  async insertOtp(input: {
-    mobile: string;
-    purpose: string;
-    codeHash: string;
-    expiresAt: Date;
-    maxAttempts: number;
-  }): Promise<Id> {
-    const id = String(this.otpSeq++);
-    this.otps.push({
-      id,
-      mobile: input.mobile,
-      purpose: input.purpose,
-      codeHash: input.codeHash,
-      expiresAt: input.expiresAt,
-      attemptCount: 0,
-      consumedAt: null,
-      createdAt: this.clock.now(),
-    });
-    return id;
-  }
-
-  async findActiveOtp(mobile: string, purpose: string): Promise<OtpRecord | null> {
-    const matches = this.otps
-      .filter((o) => o.mobile === mobile && o.purpose === purpose && o.consumedAt === null)
-      .sort((a, b) => Number(b.id) - Number(a.id));
-    return matches[0] ? { ...matches[0] } : null;
-  }
-
-  async incrementOtpAttempts(id: Id): Promise<number> {
-    const found = this.otps.find((o) => o.id === id);
-    if (!found) {
-      throw new Error(`OTP ${id} not found`);
-    }
-    found.attemptCount += 1;
-    return found.attemptCount;
-  }
-
-  async consumeOtp(id: Id, consumedAt: Date): Promise<boolean> {
-    const found = this.otps.find((o) => o.id === id && o.consumedAt === null);
-    if (!found) {
-      return false;
-    }
-    found.consumedAt = consumedAt;
-    return true;
-  }
-
-  async invalidateOtps(mobile: string, purpose: string): Promise<void> {
-    for (const otp of this.otps) {
-      if (otp.mobile === mobile && otp.purpose === purpose && otp.consumedAt === null) {
-        otp.consumedAt = this.clock.now();
-      }
-    }
-  }
 
   snapshot() {
     return {
       credentials: this.credentials.map((c) => ({ ...c })),
       refreshTokens: this.refreshTokens.map((t) => ({ ...t })),
-      otps: this.otps.map((o) => ({ ...o })),
     };
   }
 
   restore(snap: {
     credentials: CredentialRecord[];
     refreshTokens: RefreshTokenRecord[];
-    otps: OtpRecord[];
   }): void {
     this.credentials = snap.credentials;
     this.refreshTokens = snap.refreshTokens;
-    this.otps = snap.otps;
   }
 }
 
@@ -656,13 +596,6 @@ export class FakePaymentStatusPort implements PaymentStatusPort {
   }
 }
 
-export class FakeOtpDelivery implements OtpDeliveryPort {
-  sent: { mobile: string; code: string; purpose: string }[] = [];
-
-  async send(mobile: string, code: string, purpose: string): Promise<void> {
-    this.sent.push({ mobile, code, purpose });
-  }
-}
 
 export class FakeDeniedAccessAuditor implements DeniedAccessAuditor {
   events: AuditEvent[] = [];

@@ -19,14 +19,12 @@ import {
 import { normalizeEgyptianMobile } from '../../common/validation/validators';
 import { AccountsService, roleToActorType } from '../accounts/accounts.service';
 import { WalletsService } from '../wallets/wallets.service';
-import { DEFAULT_AUTH_SETTINGS, OTP_PURPOSE_REGISTRATION } from './auth.constants';
-import { OtpService } from './otp.service';
+import { DEFAULT_AUTH_SETTINGS } from './auth.constants';
 import type { PasswordHasher } from './password-hasher';
 import { AuthTokens, TokenService } from './token.service';
 
 export interface RegisterInput {
   mobile: string;
-  otp: string;
   password: string;
   fullName: string;
 }
@@ -48,7 +46,6 @@ export class AuthService {
     private readonly wallets: WalletsService,
     @Inject(AUTH_REPOSITORY)
     private readonly authRepo: AuthRepository,
-    private readonly otp: OtpService,
     private readonly tokens: TokenService,
     @Inject(PASSWORD_HASHER)
     private readonly hasher: PasswordHasher,
@@ -60,26 +57,17 @@ export class AuthService {
     private readonly clock: ClockPort,
   ) {}
 
-  async requestRegistrationOtp(
-    mobile: string,
-  ): Promise<{ expiresAt: Date; resendAfterSeconds: number }> {
-    const normalized = normalizeEgyptianMobile(mobile);
+  async register(input: RegisterInput): Promise<AuthResult> {
+    const normalized = normalizeEgyptianMobile(input.mobile);
     const existing = await this.accounts.findByMobile(normalized);
     if (existing) {
       throw new DuplicateMobileError();
     }
-    return this.otp.requestRegistrationOtp(normalized);
-  }
 
-  async register(input: RegisterInput): Promise<AuthResult> {
-    const normalized = normalizeEgyptianMobile(input.mobile);
-    const otpId = await this.otp.verify(normalized, input.otp, OTP_PURPOSE_REGISTRATION);
     const passwordHash = await this.hasher.hash(input.password);
     const now = this.clock.now();
 
     const { account, tokens } = await this.tx.run(async (manager) => {
-      await this.otp.consume(otpId, manager);
-
       const created = await this.accounts.createAccount(
         {
           mobile: normalized,

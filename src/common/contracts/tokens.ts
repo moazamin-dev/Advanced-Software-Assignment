@@ -9,7 +9,6 @@ export const IDEMPOTENCY_PORT = Symbol('IDEMPOTENCY_PORT');
 export const CLOCK_PORT = Symbol('CLOCK_PORT');
 export const TRANSACTION_RUNNER = Symbol('TRANSACTION_RUNNER');
 export const PASSWORD_HASHER = Symbol('PASSWORD_HASHER');
-export const OTP_DELIVERY = Symbol('OTP_DELIVERY');
 
 export const ACCOUNTS_REPOSITORY = Symbol('ACCOUNTS_REPOSITORY');
 export const WALLETS_REPOSITORY = Symbol('WALLETS_REPOSITORY');

@@ -18,10 +18,6 @@ export interface AppConfig {
     audience: string;
   };
   auth: {
-    otpTtlSeconds: number;
-    otpLength: number;
-    otpMaxAttempts: number;
-    otpResendSeconds: number;
     maxFailedLogins: number;
     lockoutMinutes: number;
     passwordMinLength: number;
@@ -90,10 +86,6 @@ export function configuration(): AppConfig {
       audience: process.env.JWT_AUDIENCE?.trim() || 'paylink-api',
     },
     auth: {
-      otpTtlSeconds: parseIntEnv(process.env.AUTH_OTP_TTL_SECONDS, 300),
-      otpLength: parseIntEnv(process.env.AUTH_OTP_LENGTH, 6),
-      otpMaxAttempts: parseIntEnv(process.env.AUTH_OTP_MAX_ATTEMPTS, 5),
-      otpResendSeconds: parseIntEnv(process.env.AUTH_OTP_RESEND_SECONDS, 60),
       maxFailedLogins: parseIntEnv(process.env.AUTH_MAX_FAILED_LOGINS, 5),
       lockoutMinutes: parseIntEnv(process.env.AUTH_LOCKOUT_MINUTES, 15),
       passwordMinLength: 8,

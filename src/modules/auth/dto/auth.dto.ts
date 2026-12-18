@@ -3,21 +3,10 @@ import { IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'cla
 import { IsEgyptianMobile } from '../../../common/validation/validators';
 import { AccountResponseDto } from '../../accounts/dto/accounts.dto';
 
-export class RequestOtpDto {
-  @ApiProperty({ example: '+201001234567', description: 'Egyptian mobile number (normalized by server).' })
-  @IsEgyptianMobile()
-  mobile!: string;
-}
-
 export class RegisterDto {
   @ApiProperty({ example: '+201001234567', description: 'Egyptian mobile number.' })
   @IsEgyptianMobile()
   mobile!: string;
-
-  @ApiProperty({ example: '123456', description: '6-digit OTP sent to the mobile number.' })
-  @IsString()
-  @Matches(/^\d{6}$/, { message: 'otp must be a 6-digit code' })
-  otp!: string;
 
   @ApiProperty({ example: 'Password123', minLength: 8, maxLength: 72, description: 'Password with at least one letter and one digit.' })
   @IsString()
@@ -58,19 +47,6 @@ export class LogoutDto {
   @IsString()
   @MinLength(1)
   refreshToken?: string;
-}
-
-export class RequestOtpResponseDto {
-  @ApiProperty({ type: String, format: 'date-time' })
-  expiresAt!: Date;
-
-  @ApiProperty({ example: 60, description: 'Seconds until another OTP can be requested.' })
-  resendAfterSeconds!: number;
-}
-
-export interface RequestOtpResponse {
-  expiresAt: Date;
-  resendAfterSeconds: number;
 }
 
 export class AuthResultResponseDto {

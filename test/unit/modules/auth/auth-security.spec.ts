@@ -1,4 +1,4 @@
-﻿import { ExecutionContext } from '@nestjs/common';
+import { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Role } from '@app/common/contracts/enums';
@@ -6,15 +6,12 @@ import { ErrorCode } from '@app/common/errors/errors';
 import { IS_PUBLIC_KEY, ROLES_KEY } from '@app/common/security/security';
 import { AccountsService } from '@app/modules/accounts/accounts.service';
 import { AuditService, AuditWriterAdapter } from '@app/modules/audit/audit.service';
-import { DEFAULT_AUTH_SETTINGS, OTP_PURPOSE_REGISTRATION } from '@app/modules/auth/auth.constants';
 import { JwtAuthGuard, RolesGuard } from '@app/modules/auth/auth.guards';
-import { OtpService } from '@app/modules/auth/otp.service';
 import { ScryptPasswordHasher } from '@app/modules/auth/password-hasher';
 import { TokenService } from '@app/modules/auth/token.service';
 import {
   anAccount,
   expectDomainError,
-  FakeOtpDelivery,
   FakeTransactionRunner,
   FixedClock,
   InMemoryAccountsRepository,
@@ -22,7 +19,7 @@ import {
   InMemoryAuthRepository,
 } from '../../../support/test-support';
 
-describe('Auth security, OTP, tokens, and guards', () => {
+describe('Auth security, tokens, and guards', () => {
   let clock: FixedClock;
   let authRepo: InMemoryAuthRepository;
   let accountsRepo: InMemoryAccountsRepository;
@@ -54,32 +51,6 @@ describe('Auth security, OTP, tokens, and guards', () => {
     expect(await hasher.verify('Password1', hash)).toBe(true);
     expect(await hasher.verify('WrongPass1', hash)).toBe(false);
     expect(hasher.needsRehash(hash)).toBe(false);
-  });
-
-  it('enforces OTP resend cooldown (60s) and max attempts (5)', async () => {
-    const delivery = new FakeOtpDelivery();
-    const otp = new OtpService(authRepo, hasher, delivery, clock, DEFAULT_AUTH_SETTINGS);
-
-    await otp.requestRegistrationOtp('01012345678');
-    await expectDomainError(
-      () => otp.requestRegistrationOtp('01012345678'),
-      ErrorCode.OTP_RESEND_TOO_SOON,
-      429,
-    );
-
-    for (let i = 0; i < 5; i += 1) {
-      await expectDomainError(
-        () => otp.verifyAndConsume('01012345678', '000000', OTP_PURPOSE_REGISTRATION),
-        ErrorCode.OTP_INVALID,
-        400,
-      );
-    }
-
-    await expectDomainError(
-      () => otp.verifyAndConsume('01012345678', delivery.sent[0].code, OTP_PURPOSE_REGISTRATION),
-      ErrorCode.OTP_ATTEMPTS_EXCEEDED,
-      429,
-    );
   });
 
   it('signs access tokens with sub, role, ver, and 900s expiry', async () => {

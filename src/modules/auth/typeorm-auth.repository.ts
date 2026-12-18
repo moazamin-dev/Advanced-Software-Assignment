@@ -4,12 +4,10 @@ import { EntityManager, IsNull, MoreThan, Repository } from 'typeorm';
 import {
   AuthRepository,
   CredentialRecord,
-  OtpRecord,
   RefreshTokenRecord,
 } from '../../common/contracts/repositories';
 import { Id } from '../../common/contracts/views';
 import { AuthCredentialEntity } from './entities/auth-credential.entity';
-import { OtpChallengeEntity } from './entities/otp-challenge.entity';
 import { RefreshTokenEntity } from './entities/refresh-token.entity';
 
 @Injectable()
@@ -19,8 +17,6 @@ export class TypeOrmAuthRepository implements AuthRepository {
     private readonly credentials: Repository<AuthCredentialEntity>,
     @InjectRepository(RefreshTokenEntity)
     private readonly refreshTokens: Repository<RefreshTokenEntity>,
-    @InjectRepository(OtpChallengeEntity)
-    private readonly otps: Repository<OtpChallengeEntity>,
   ) {}
 
   async findCredentialByAccountId(
@@ -193,82 +189,4 @@ export class TypeOrmAuthRepository implements AuthRepository {
     await repo.update({ accountId, revokedAt: IsNull() }, { revokedAt: new Date() });
   }
 
-  async insertOtp(
-    input: {
-      mobile: string;
-      purpose: string;
-      codeHash: string;
-      expiresAt: Date;
-      maxAttempts: number;
-    },
-    manager?: EntityManager,
-  ): Promise<Id> {
-    const repo = manager ? manager.getRepository(OtpChallengeEntity) : this.otps;
-    const entity = repo.create({
-      mobileNumber: input.mobile,
-      accountId: null,
-      purpose: input.purpose,
-      codeHash: input.codeHash,
-      expiresAt: input.expiresAt,
-      attemptCount: 0,
-      consumedAt: null,
-    });
-    const saved = await repo.save(entity);
-    return saved.id;
-  }
-
-  async findActiveOtp(
-    mobile: string,
-    purpose: string,
-    manager?: EntityManager,
-  ): Promise<OtpRecord | null> {
-    const repo = manager ? manager.getRepository(OtpChallengeEntity) : this.otps;
-    const entity = await repo.findOne({
-      where: {
-        mobileNumber: mobile,
-        purpose,
-        consumedAt: IsNull(),
-        expiresAt: MoreThan(new Date()),
-      },
-      order: { createdAt: 'DESC', id: 'DESC' },
-    });
-    if (!entity) {
-      return null;
-    }
-    return {
-      id: entity.id,
-      mobile: entity.mobileNumber,
-      purpose: entity.purpose,
-      codeHash: entity.codeHash,
-      expiresAt: entity.expiresAt,
-      attemptCount: entity.attemptCount,
-      consumedAt: entity.consumedAt,
-      createdAt: entity.createdAt,
-    };
-  }
-
-  async incrementOtpAttempts(id: Id, manager?: EntityManager): Promise<number> {
-    const repo = manager ? manager.getRepository(OtpChallengeEntity) : this.otps;
-    await repo.increment({ id }, 'attemptCount', 1);
-    const updated = await repo.findOneOrFail({ where: { id } });
-    return updated.attemptCount;
-  }
-
-  async consumeOtp(id: Id, consumedAt: Date, manager?: EntityManager): Promise<boolean> {
-    const repo = manager ? manager.getRepository(OtpChallengeEntity) : this.otps;
-    const res = await repo.update({ id, consumedAt: IsNull() }, { consumedAt });
-    return (res.affected ?? 0) > 0;
-  }
-
-  async invalidateOtps(
-    mobile: string,
-    purpose: string,
-    manager?: EntityManager,
-  ): Promise<void> {
-    const repo = manager ? manager.getRepository(OtpChallengeEntity) : this.otps;
-    await repo.update(
-      { mobileNumber: mobile, purpose, consumedAt: IsNull() },
-      { consumedAt: new Date() },
-    );
-  }
 }

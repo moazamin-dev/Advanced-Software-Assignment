@@ -10,7 +10,6 @@ import {
   AUDIT_WRITER,
   AUTH_REPOSITORY,
   CLOCK_PORT,
-  OTP_DELIVERY,
   PASSWORD_HASHER,
   TRANSACTION_RUNNER,
 } from '../../common/contracts/tokens';
@@ -24,16 +23,14 @@ import { AuthController } from './auth.controller';
 import { JwtAuthGuard, RolesGuard } from './auth.guards';
 import { AuthService } from './auth.service';
 import { AuthCredentialEntity } from './entities/auth-credential.entity';
-import { OtpChallengeEntity } from './entities/otp-challenge.entity';
 import { RefreshTokenEntity } from './entities/refresh-token.entity';
-import { NoopOtpDelivery, OtpService } from './otp.service';
 import { ScryptPasswordHasher } from './password-hasher';
 import { TokenService } from './token.service';
 import { TypeOrmAuthRepository } from './typeorm-auth.repository';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([AuthCredentialEntity, RefreshTokenEntity, OtpChallengeEntity]),
+    TypeOrmModule.forFeature([AuthCredentialEntity, RefreshTokenEntity]),
     JwtModule.register({}),
     AccountsModule,
     WalletsModule,
@@ -58,24 +55,6 @@ import { TypeOrmAuthRepository } from './typeorm-auth.repository';
       useFactory: () => new ScryptPasswordHasher(),
     },
     {
-      provide: OTP_DELIVERY,
-      useClass: NoopOtpDelivery,
-    },
-    {
-      provide: OtpService,
-      inject: [AUTH_REPOSITORY, PASSWORD_HASHER, OTP_DELIVERY, CLOCK_PORT, ConfigService],
-      useFactory: (
-        repo: TypeOrmAuthRepository,
-        hasher: ScryptPasswordHasher,
-        delivery: NoopOtpDelivery,
-        clock: SystemClock,
-        configService: ConfigService,
-      ) => {
-        const authCfg = configService.get<AppConfig['auth']>('auth') ?? configuration().auth;
-        return new OtpService(repo, hasher, delivery, clock, authCfg);
-      },
-    },
-    {
       provide: TokenService,
       inject: [JwtService, AUTH_REPOSITORY, ACCOUNT_QUERY_PORT, CLOCK_PORT, ConfigService],
       useFactory: (
@@ -95,7 +74,6 @@ import { TypeOrmAuthRepository } from './typeorm-auth.repository';
         AccountsService,
         WalletsService,
         AUTH_REPOSITORY,
-        OtpService,
         TokenService,
         PASSWORD_HASHER,
         AUDIT_WRITER,
@@ -106,7 +84,6 @@ import { TypeOrmAuthRepository } from './typeorm-auth.repository';
         accounts: AccountsService,
         wallets: WalletsService,
         authRepo: TypeOrmAuthRepository,
-        otp: OtpService,
         tokens: TokenService,
         hasher: ScryptPasswordHasher,
         audit: AuditWriter,
@@ -117,7 +94,6 @@ import { TypeOrmAuthRepository } from './typeorm-auth.repository';
           accounts,
           wallets,
           authRepo,
-          otp,
           tokens,
           hasher,
           audit,

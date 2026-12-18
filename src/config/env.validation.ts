@@ -75,10 +75,6 @@ export function validateEnv(raw: Record<string, unknown>): Record<string, unknow
   assertIntInRange(raw, 'DB_POOL_MAX', 1, 200, 10);
   assertIntInRange(raw, 'JWT_ACCESS_TTL_SECONDS', 60, 86400, 900);
   assertIntInRange(raw, 'JWT_REFRESH_TTL_SECONDS', 300, 31536000, 2592000);
-  assertIntInRange(raw, 'AUTH_OTP_TTL_SECONDS', 30, 3600, 300);
-  assertIntInRange(raw, 'AUTH_OTP_LENGTH', 4, 10, 6);
-  assertIntInRange(raw, 'AUTH_OTP_MAX_ATTEMPTS', 1, 10, 5);
-  assertIntInRange(raw, 'AUTH_OTP_RESEND_SECONDS', 10, 600, 60);
   assertIntInRange(raw, 'AUTH_MAX_FAILED_LOGINS', 1, 20, 5);
   assertIntInRange(raw, 'AUTH_LOCKOUT_MINUTES', 1, 1440, 15);
   assertIntInRange(raw, 'IDEMPOTENCY_TTL_HOURS', 1, 720, 24);
