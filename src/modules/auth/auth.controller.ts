@@ -12,9 +12,6 @@ import {
   LogoutDto,
   RefreshTokenDto,
   RegisterDto,
-  RequestOtpDto,
-  RequestOtpResponse,
-  RequestOtpResponseDto,
 } from './dto/auth.dto';
 
 @ApiTags('Auth')
@@ -22,29 +19,14 @@ import {
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
-  @Post('registration/otp')
-  @Public()
-  @ApiPaylinkEndpoint({
-    summary: 'Request registration OTP',
-    description:
-      'Starts customer registration by sending a one-time password to the Egyptian mobile number. Public endpoint. Rate-limited by resend/attempt rules.',
-    auth: 'public',
-    errors: [400, 409, 429],
-  })
-  @ApiBody({ type: RequestOtpDto })
-  @ApiOkResponse({ type: RequestOtpResponseDto, description: 'OTP accepted; returns expiry and resend cooldown.' })
-  async requestOtp(@Body() dto: RequestOtpDto): Promise<RequestOtpResponse> {
-    return this.auth.requestRegistrationOtp(dto.mobile);
-  }
-
   @Post('register')
   @Public()
   @ApiPaylinkEndpoint({
     summary: 'Register customer account',
     description:
-      'Verifies OTP and creates a CUSTOMER account with a wallet. Public endpoint. Returns access/refresh tokens.',
+      'Creates a CUSTOMER account with a wallet and returns access/refresh tokens. Public endpoint.',
     auth: 'public',
-    errors: [400, 409, 429],
+    errors: [400, 409],
   })
   @ApiBody({ type: RegisterDto })
   @ApiOkResponse({ type: AuthResultResponseDto, description: 'Account created and authenticated.' })

@@ -1,0 +1,43 @@
+{
+  "total": 7620,
+  "errors": 0,
+  "startedAt": "2026-12-18T11:35:35.108Z",
+  "config": {
+    "base": "http://127.0.0.1:3000",
+    "vus": 10,
+    "durationSeconds": 20,
+    "rampSeconds": 3,
+    "withPayments": false,
+    "thresholds": {
+      "p95Ms": 1200,
+      "errorRatePct": 1
+    }
+  },
+  "durationSeconds": 20.03,
+  "rps": 380.43,
+  "errorRatePct": 0,
+  "summary": {
+    "health": {
+      "count": 2540,
+      "p50": 5.4,
+      "p95": 10.28,
+      "p99": 13.91,
+      "max": 25.54
+    },
+    "wallet": {
+      "count": 2540,
+      "p50": 19.28,
+      "p95": 30.99,
+      "p99": 38.76,
+      "max": 52.17
+    },
+    "quote": {
+      "count": 2540,
+      "p50": 46.35,
+      "p95": 65.52,
+      "p99": 77.33,
+      "max": 183.06
+    }
+  },
+  "passed": true
+}

@@ -19,15 +19,11 @@ export class CreatePaymentDto {
   @MaxLength(128)
   idempotencyKey?: string;
 
-  /** TODO(auth): derive from the authenticated principal instead of request body. */
-  @ApiPropertyOptional({ example: '42', description: 'Compatibility field; payer is derived from the authenticated actor.' })
-  @IsOptional()
-  @IsString()
-  @Matches(/^\d+$/, { message: 'payerId must be a numeric id' })
-  payerId?: string;
-
-  /** TODO(auth): quote-derived customer is authoritative for now; accepted for compatibility only. */
-  @ApiPropertyOptional({ example: '42', description: 'Compatibility field for agents; quote/customer context is authoritative.' })
+  /**
+   * Agent-only hint for legacy in-memory quote flows. Ignored for customers and
+   * never used as the payer identity (payer is always the authenticated actor).
+   */
+  @ApiPropertyOptional({ example: '42', description: 'Agent-only compatibility hint for legacy in-memory quotes; never used as payer identity.' })
   @IsOptional()
   @IsString()
   @Matches(/^\d+$/, { message: 'customerId must be a numeric id' })

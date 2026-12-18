@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { Money } from '../../common/money/money';
@@ -13,6 +13,7 @@ import { LedgerEntryEntity } from '../ledger/entities/ledger-entry.entity';
 import { ReconciliationDiscrepancyEntity } from './entities/reconciliation-discrepancy.entity';
 import { SettlementFileEntity } from './entities/settlement-file.entity';
 import { NotificationsService } from '../notifications/notifications.service';
+import { EventBus } from '../worker/event-bus';
 
 type SettlementRowStatus = 'PAID' | 'FAILED';
 
@@ -42,6 +43,7 @@ export class ReconciliationService {
     @InjectRepository(PaymentEntity) private readonly payments: Repository<PaymentEntity>,
     @InjectRepository(PaymentTransitionEntity) private readonly transitions: Repository<PaymentTransitionEntity>,
     @InjectRepository(BillerEntity) private readonly billers: Repository<BillerEntity>,
+    @Optional() @Inject(EventBus) private readonly events?: EventBus,
   ) {}
 
   /**
@@ -93,6 +95,7 @@ export class ReconciliationService {
       summary.discrepancies += 1;
       file.resultSummaryJson = JSON.stringify(summary);
       await this.files.save(file);
+      await this.events?.publish({ type: 'reconciliation.imported', fileId: String(file.id), billerCode });
       return { status: 'INVALID', duplicate: false, fileId: String(file.id), summary };
     }
 
@@ -205,6 +208,7 @@ export class ReconciliationService {
 
     file.resultSummaryJson = JSON.stringify(summary);
     await this.files.save(file);
+    await this.events?.publish({ type: 'reconciliation.imported', fileId: String(file.id), billerCode });
     return { status: 'PROCESSED', duplicate: false, fileId: String(file.id), summary };
   }
 

@@ -56,9 +56,6 @@ describe('Config & env validation', () => {
 
   it('rejects malformed values', () => {
     expect(() => validateEnv({ ...validEnv(), API_PORT: 'abc' })).toThrow(/API_PORT/);
-    expect(() => validateEnv({ ...validEnv(), AUTH_OTP_TTL_SECONDS: '5' })).toThrow(
-      /AUTH_OTP_TTL_SECONDS/,
-    );
     expect(() => validateEnv({ ...validEnv(), CARD_TEST_PANS: '4111111111111111' })).toThrow(
       /CARD_TEST_PANS/,
     );

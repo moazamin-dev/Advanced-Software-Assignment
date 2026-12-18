@@ -24,6 +24,24 @@ Latency is bounded by the tick, retries are due-time columns, and a crash is
 recovered by reading PostgreSQL again. Duplicates are prevented by unique
 idempotency keys.
 
+## Implemented event transport (Dec 2026)
+
+`EventBus` (`src/modules/worker/event-bus.ts`) publishes three facts to the
+`paylink:events` Redis Stream:
+
+| Event | Producer | Meaning |
+| --- | --- | --- |
+| `notification.due` | `NotificationsService` (after enqueue) | Outcome rows were persisted and delivery is due. |
+| `payment.requery.due` | `WorkerModule` (after a tick processed work) | Re-query work was advanced. |
+| `reconciliation.imported` | `ReconciliationService` (after import) | A settlement file was applied or flagged. |
+
+`RedisModule` provides/exports the bus globally. Redis is transport-only:
+`notifications`, `requery_schedules` and `settlement_files` in PostgreSQL remain
+the durable source of truth, and the worker rebuilds its Redis hints from them on
+startup. Publishing is best-effort and never affects payment state. The outbox
+table and consumer groups described in Stages 1-2 remain the next step for
+replayable, at-least-once consumption.
+
 ## Why events
 
 - Consumers (notifications, reporting, fraud, settlement) should not each poll.

@@ -15,7 +15,7 @@ function makeResponse(): PaymentHttpResponse & { code?: number } {
 }
 
 describe('PaymentsController', () => {
-  const dto = { quoteId: '1', idempotencyKey: 'fallback-key', payerId: '9', customerId: '7' };
+  const dto = { quoteId: '1', idempotencyKey: 'fallback-key', customerId: '7' };
   const actor = { accountId: '9', role: Role.CUSTOMER, tokenId: 't1', tokenVersion: 1 };
 
   it('requires an idempotency key', async () => {
@@ -47,7 +47,8 @@ describe('PaymentsController', () => {
     const controller = new PaymentsController(service);
     const agent = { accountId: '55', role: Role.AGENT, tokenId: 't2', tokenVersion: 1 };
 
-    await controller.pay({ ...dto, payerId: '999' }, 'k-agent', makeResponse(), agent);
+    // Legacy clients may still send payerId; it is not part of the DTO and is ignored.
+    await controller.pay({ ...dto, payerId: '999' } as any, 'k-agent', makeResponse(), agent);
     expect(service.pay).toHaveBeenCalledWith(
       { quoteId: '1', payerId: '55', customerId: '7' },
       'k-agent',

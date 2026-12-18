@@ -33,13 +33,34 @@ Each red -> green cycle is visible in the test names and in what they pin down:
 - settlement amount mismatch -> flagged, completed payment untouched
 - duplicate settlement file -> no-op
 
+## Full-stack integration / E2E evidence
+
+`test/e2e/hard-cases.e2e.spec.ts` (opt-in, `npm run test:e2e`) exercises the same
+hard cases over HTTP against the running Compose stack (API + worker +
+PostgreSQL + Redis + mock billers/SMS), not mocks:
+
+- HC-1 12 s biller timeout -> `UNKNOWN`/`FUNDS_HELD`, held funds increase
+- HC-2 AquaCo refusal -> `REFUNDED`, hold released
+- HC-3 identical idempotency replay -> same `paymentRef`, `cached: true`
+- HC-4 admin adds a biller -> visible in `GET /catalog/billers`
+- HC-5 concurrent payments on one wallet -> exactly one accepted, no negative balance
+- HC-6 SMS gateway outage -> 4 attempts then `UNDELIVERED`; after recovery -> `SENT`
+- HC-7 conflicting callback deduped without state change; async callback applied once
+- HC-8 settlement amount mismatch -> discrepancy flagged, completed payment untouched
+- HC-9 re-uploaded settlement file -> `duplicate: true`, no-op
+
+The runner starts the stack, runs migrations, bootstraps the admin, then runs the
+suite; output is saved to `docs/e2e-results.txt`.
+
 ## Load and resilience notes
 
-- **Load:** the payment path is one bounded biller call (10 s live timeout)
-  plus short transactions. The `--runInBand` suite is not a load test; for
-  capacity use `k6` against `POST /quotes` + `POST /payments` with distinct
-  subscribers and watch p95 latency, DB pool saturation (`DB_POOL_MAX`) and
-  lock waits. Wallet rows are the contention point by design.
+- **Load:** `npm run test:load` (`scripts/load-test.js`) is dependency-free and
+  measures `/health`, `GET /wallets/me` and `POST /quotes` under `LOAD_VUS`
+  concurrency for `LOAD_DURATION_SECONDS`, with p95 and error-rate thresholds
+  (`LOAD_P95_LIMIT_MS`, `LOAD_ERROR_LIMIT_PCT`) and per-step p50/p95/p99.
+  `LOAD_PAYMENTS=true` adds real quote-to-payment writes. Results are written to
+  `docs/load-test-results.json`. Wallet rows remain the contention point by
+  design; watch `DB_POOL_MAX` and lock waits when raising concurrency.
 - **Resilience:** Redis loss is safe (hints are rebuilt from PostgreSQL);
   biller timeout keeps funds held; SMS failure never changes payment state;
   duplicate callbacks and settlement files are no-ops; settlement mismatches
@@ -53,4 +74,6 @@ Each red -> green cycle is visible in the test names and in what they pin down:
 ```
 npm test -- --ci --coverage --runInBand
 npm run coverage:domain
+npm run test:e2e     # requires Docker + the Compose stack
+npm run test:load    # requires a running API
 ```

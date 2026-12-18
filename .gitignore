@@ -2,6 +2,9 @@ node_modules/
 dist/
 coverage/
 .env
+.e2e.env
+.compose.env
+*.tsbuildinfo
 *.log
 backups/
 .deploy.lock

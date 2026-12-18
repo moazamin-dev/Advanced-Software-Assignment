@@ -14,13 +14,28 @@ PostgreSQL, Redis, and mock biller services) for local and deployment workflows.
 
 ## Run locally from a clean clone
 
+Requirements: Node.js 22 and Docker with Compose v2.
+
 ```bash
-cp .env.example .env    # set DB_PASSWORD/JWT_SECRET/BILLER_CALLBACK_HMAC_SECRET (CHANGE_ME placeholders must be replaced)
-docker compose up -d --build --wait
-curl http://localhost:3000/health
+npm run setup      # creates .env with generated secrets (once)
+npm run stack:up   # builds images, runs migrations, starts the stack
 ```
 
-Expected health response: `{"status":"ok","uptime":...}`.
+`npm run setup` copies `.env.example` to `.env` and replaces every
+`CHANGE_ME` with a generated secret; it never overwrites an existing `.env`.
+`npm run stack:up` starts PostgreSQL/Redis, applies migrations and starts the
+API, worker and mock services with a health wait.
+
+Expected health response at `http://127.0.0.1:3000/health`:
+`{"status":"ok","uptime":...}`.
+
+Manual equivalent (if you prefer raw Compose):
+
+```bash
+cp .env.example .env    # replace CHANGE_ME values
+docker compose up -d --build --wait
+docker compose --profile migrate run --rm --build migrate
+```
 
 The local stack starts:
 - API (`http://localhost:3000`, localhost-bound inspector on `127.0.0.1:9229`)
@@ -31,6 +46,7 @@ The local stack starts:
   - AquaCo: `http://127.0.0.1:${MOCK_AQUACO_PORT:-18082}/health`
   - TopUpNet: `http://127.0.0.1:${MOCK_TOPUPNET_PORT:-18083}/health`
   - NetCo: `http://127.0.0.1:${MOCK_NETCO_PORT:-18084}/health`
+  - SMS gateway: `http://127.0.0.1:${MOCK_SMS_PORT:-18085}/health`
 
 Run migrations (safe no-op until the DB module/data source is present):
 
@@ -97,3 +113,9 @@ If a migration must be reversed, restore the latest pre-migration dump from `${B
 - `docs/requirements.md` - 27 active user stories, 12 NFRs, resolved ambiguities
 - `docs/design/` - PlantUML source files (use case, class, sequences, state, ER)
 - `docs/prompt-log.md` - AI prompt log with accepted and corrected answers
+- `docs/phase2-report.md` - final Phase 2 report (architecture, patterns, tests, pipeline, AI lessons)
+- `docs/deployment-comparison.md` - local deployment vs two cloud options
+- `docs/testing-evidence.md` - TDD cycles, hard cases, E2E and load evidence
+- `docs/electroco-v2-proof.md` - ElectroCo v2 change isolation and exact changed files
+- `docs/deployment.md` - local deploy and rollback runbook
+- `docs/adr/` - architecture decision records

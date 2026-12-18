@@ -23,7 +23,11 @@
     "start:worker:dev": "ts-node-dev --transpile-only --respawn src/worker.ts",
     "openapi:generate": "ts-node -T scripts/generate-openapi.ts",
     "coverage:domain": "node scripts/coverage-domain.js",
-    "test:hard-cases": "jest --ci --runInBand test/unit/hard-cases"
+    "setup": "node scripts/setup-env.js",
+    "stack:up": "node scripts/stack-up.js",
+    "test:hard-cases": "jest --ci --runInBand test/unit/hard-cases",
+    "test:e2e": "bash scripts/e2e-hard-cases.sh",
+    "test:load": "node scripts/load-test.js"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",

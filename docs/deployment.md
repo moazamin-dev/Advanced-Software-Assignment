@@ -4,21 +4,19 @@
 
 | Environment | Trigger | Where it runs | Image |
 |---|---|---|---|
-| Local | push to `main` (or manual) | the machine hosting the local stack | built from the checkout |
+| Local | manual (`bash scripts/deploy-local.sh`) | the machine hosting the local stack | built from the checkout |
 | Staging | `cd.yml` (workflow_dispatch; hosted triggers parked) | staging server over SSH | GHCR digest |
 | Production | `cd.yml` on a `v*.*.*` tag after approval | production server over SSH | the same GHCR digest promoted from staging |
 
-## Local deployment (no hosted runner)
+## Local deployment (Compose on the team laptop)
 
-`.github/workflows/deploy-local.yml` runs on a self-hosted runner with labels
-`[self-hosted, paylink-local]` and calls:
+Local deployment runs on the machine hosting the Docker Compose stack:
 
 ```bash
 bash scripts/deploy-local.sh
 ```
 
-The script is also the manual fallback and is safe to run from the repository
-root:
+The script is safe to run from the repository root and performs:
 
 1. records the running API image as `paylink-api:local-rollback`
 2. builds the API, worker and migration images
@@ -29,6 +27,15 @@ root:
 
 Requirements: Docker + Compose v2, `curl`, and a provisioned `.env`
 (`cp .env.example .env`, fill secrets; never commit it).
+
+### Deploy and rollback evidence
+
+Verified locally on 2026-12-18 at commit `d3a89ab` with
+`bash scripts/deploy-local.sh` (see `docs/deploy-local-evidence.md`): the
+migration step applied cleanly, the API became healthy and was tagged
+`paylink-api:local-d3a89ab`; a second run forced the health gate to fail
+(`HEALTH_URL=http://127.0.0.1:1/health`) and the script restored the recorded
+`paylink-api:local-rollback` image, after which `/health` returned 200 again.
 
 ### Rollback
 

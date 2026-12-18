@@ -124,17 +124,6 @@ export interface RefreshTokenRecord {
   replacedById: Id | null;
 }
 
-export interface OtpRecord {
-  id: Id;
-  mobile: string;
-  purpose: string;
-  codeHash: string;
-  expiresAt: Date;
-  attemptCount: number;
-  consumedAt: Date | null;
-  createdAt: Date;
-}
-
 export interface AuthRepository {
   findCredentialByAccountId(
     accountId: Id,
@@ -184,25 +173,6 @@ export interface AuthRepository {
   revokeRefreshToken(id: Id, replacedById?: Id, manager?: EntityManager): Promise<void>;
   revokeFamily(familyId: string, manager?: EntityManager): Promise<void>;
   revokeAllForAccount(accountId: Id, manager?: EntityManager): Promise<void>;
-
-  insertOtp(
-    input: {
-      mobile: string;
-      purpose: string;
-      codeHash: string;
-      expiresAt: Date;
-      maxAttempts: number;
-    },
-    manager?: EntityManager,
-  ): Promise<Id>;
-  findActiveOtp(
-    mobile: string,
-    purpose: string,
-    manager?: EntityManager,
-  ): Promise<OtpRecord | null>;
-  incrementOtpAttempts(id: Id, manager?: EntityManager): Promise<number>;
-  consumeOtp(id: Id, consumedAt: Date, manager?: EntityManager): Promise<boolean>;
-  invalidateOtps(mobile: string, purpose: string, manager?: EntityManager): Promise<void>;
 }
 
 export interface IdempotencyRecord {

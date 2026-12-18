@@ -12,10 +12,7 @@ export enum ErrorCode {
   DUPLICATE_MOBILE = 'DUPLICATE_MOBILE',
   INVALID_CREDENTIALS = 'INVALID_CREDENTIALS',
   ACCOUNT_LOCKED = 'ACCOUNT_LOCKED',
-  OTP_INVALID = 'OTP_INVALID',
-  OTP_EXPIRED = 'OTP_EXPIRED',
-  OTP_ATTEMPTS_EXCEEDED = 'OTP_ATTEMPTS_EXCEEDED',
-  OTP_RESEND_TOO_SOON = 'OTP_RESEND_TOO_SOON',
+
   REFRESH_TOKEN_INVALID = 'REFRESH_TOKEN_INVALID',
   REFRESH_TOKEN_REUSE = 'REFRESH_TOKEN_REUSE',
   ACCOUNT_BLOCKED = 'ACCOUNT_BLOCKED',
@@ -116,35 +113,6 @@ export class AccountLockedError extends DomainError {
       'Account is temporarily locked due to failed login attempts',
       HttpStatus.FORBIDDEN,
       until ? { lockedUntil: until.toISOString() } : undefined,
-    );
-  }
-}
-
-export class OtpInvalidError extends DomainError {
-  constructor(message = 'Invalid verification code') {
-    super(ErrorCode.OTP_INVALID, message, HttpStatus.BAD_REQUEST);
-  }
-}
-
-export class OtpExpiredError extends DomainError {
-  constructor(message = 'Verification code has expired') {
-    super(ErrorCode.OTP_EXPIRED, message, HttpStatus.BAD_REQUEST);
-  }
-}
-
-export class OtpAttemptsExceededError extends DomainError {
-  constructor(message = 'Maximum OTP verification attempts exceeded') {
-    super(ErrorCode.OTP_ATTEMPTS_EXCEEDED, message, HttpStatus.TOO_MANY_REQUESTS);
-  }
-}
-
-export class OtpResendTooSoonError extends DomainError {
-  constructor(retryAfterSeconds: number) {
-    super(
-      ErrorCode.OTP_RESEND_TOO_SOON,
-      'Please wait before requesting another verification code',
-      HttpStatus.TOO_MANY_REQUESTS,
-      { retryAfterSeconds },
     );
   }
 }

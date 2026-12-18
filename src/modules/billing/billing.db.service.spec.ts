@@ -110,7 +110,7 @@ describe('BillingService (DB-backed, FR-7/FR-8/FR-16)', () => {
 
   it('rejects a disabled biller (FR-8.5)', async () => {
     billerRepo.findOne.mockResolvedValue(makeBiller({ isActive: false }));
-    await expect(service.inquire({ billerCode: 'NETCO', subscriberIdentifier: 'cust2000' })).rejects.toThrow(BillerNotAvailableError);
+    await expect(service.inquire({ billerCode: 'NETCO', subscriberIdentifier: 'cust2000', customerId: '99' })).rejects.toThrow(BillerNotAvailableError);
   });
 
   it('rejects an expired persisted quote (FR-8.4)', async () => {
