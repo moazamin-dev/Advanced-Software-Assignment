@@ -26,6 +26,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { ReconciliationModule } from './modules/reconciliation/reconciliation.module';
 import { CallbacksModule } from './modules/callbacks/callbacks.module';
 import { WorkerModule } from './modules/worker/worker.module';
+import { UiModule } from './modules/ui/ui.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { WorkerModule } from './modules/worker/worker.module';
     ReconciliationModule,
     CallbacksModule,
     WorkerModule,
+    UiModule,
     BillerIntegrationModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

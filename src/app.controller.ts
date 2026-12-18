@@ -1,5 +1,7 @@
-﻿import { Controller, Get } from '@nestjs/common';
+﻿import { Controller, Get, Req } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
 import { AppService, HealthResponse } from './app.service';
 import { Public } from './common/security/security';
 import { ApiPaylinkEndpoint } from './common/swagger/api-paylink-endpoint';
@@ -13,11 +15,21 @@ export class AppController {
   @Get()
   @ApiPaylinkEndpoint({
     summary: 'Root service message',
-    description: 'Simple liveness-style root response. Public endpoint (no authentication).',
+    description: 'Simple liveness-style root response. Public endpoint (no authentication). Browser users get the PayLink UI.',
     auth: 'public',
   })
   @ApiOkResponse({ description: 'Service is running.', schema: { type: 'string', example: 'PayLink API is running' } })
-  getHello(): string {
+  getHello(@Req() req?: any): any {
+    const accept = String(req?.headers?.accept || '');
+    if (accept.includes('text/html')) {
+      const candidates = [
+        join(__dirname, 'public', 'index.html'),
+        join(process.cwd(), 'src', 'public', 'index.html'),
+        join(process.cwd(), 'dist', 'src', 'public', 'index.html'),
+      ];
+      const p = candidates.find((c) => existsSync(c));
+      if (p) return readFileSync(p, 'utf8');
+    }
     return this.appService.getHello();
   }
 
