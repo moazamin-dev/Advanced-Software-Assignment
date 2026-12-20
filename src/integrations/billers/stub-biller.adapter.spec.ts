@@ -3,6 +3,7 @@ import {
   BillerOperationNotSupportedError,
   StubBillerAdapter,
   createElectroCoStubAdapter,
+  createGenericStubAdapter,
   createNetCoStubAdapter,
 } from './stub-biller.adapter';
 
@@ -50,6 +51,24 @@ describe('biller payment/status stubs', () => {
         subscriberIdentifier: 'CUST-001',
       }),
     ).rejects.toBeInstanceOf(BillerOperationNotSupportedError);
+  });
+
+  it('quotes a catalog-added biller through the generic demo adapter', async () => {
+    const adapter = createGenericStubAdapter('GASCO');
+
+    const explicit = await adapter.inquire({
+      billerCode: 'GASCO',
+      subscriberIdentifier: '01000000000',
+      requestedAmount: '123.45',
+    });
+    const fallback = await adapter.inquire({
+      billerCode: 'GASCO',
+      subscriberIdentifier: '01000000000',
+    });
+
+    expect(explicit.billAmount.toString()).toBe('123.45');
+    expect(fallback.billAmount.toString()).toBe('200.00');
+    expect(explicit.billerReference).toBe('GASCO-01000000000');
   });
 
   it('allows custom pay handlers for refusal tests', async () => {

@@ -377,7 +377,8 @@
     inquiry: { error: null, selected: null, serviceCode: '', values: {}, quote: null, loading: false, billers: null, billersError: null },
     pay: { error: null, quote: null, key: uuid(), result: null, httpStatus: null, loading: false, keyNote: '' },
     timeline: { ref: '', error: null, loading: false, result: null, fromLocal: false, auto: false },
-    support: { error: null, notice: null, lookupRef: '', lookup: null, lookupError: null, lookupBusy: false, blockResult: null, blockError: null, blockBusy: false, settleResult: null, settleError: null, settleBusy: false, billers: null, tab: 'lookup', audit: null, auditError: null, auditBusy: false, auditFilters: {}, daily: null, dailyError: null, dailyBusy: false, dailyDate: todayCairo() },
+    support: { error: null, notice: null, lookupRef: '', lookup: null, lookupError: null, lookupBusy: false, blockResult: null, blockError: null, blockBusy: false, settleResult: null, settleError: null, settleBusy: false, billers: null, tab: 'lookup', audit: null, auditError: null, auditBusy: false, auditFilters: {}, daily: null, dailyError: null, dailyBusy: false, dailyDate: todayCairo(), catalog: null, catalogError: null, catalogBusy: false, catalogNotice: null, config: null, configError: null, configBusy: false, configNotice: null, batchBiller: '', batchDate: todayCairo(), batchUpload: null, batchUploadError: null, batchUploadBusy: false, batchRaw: '', batchSummary: null, batchResultError: null, batchResultBusy: false, verifRequests: null, verifError: null, verifBusy: false, verifReason: '', verifResult: null, directResult: null, directError: null, directBusy: false, staffResult: null, staffError: null, staffBusy: false },
+    verification: { request: null, loaded: false, error: null, busy: false, note: '', notice: null },
   };
   var activeView = 'account';
   var timers = [];
@@ -400,6 +401,7 @@
   // ---------------------------------------------------------------------------
   function applyAuthResult(d) {
     resetWalletState(); // never show a previous account's cached balances
+    resetVerificationState();
     setSession({
       accessToken: d.accessToken,
       refreshToken: d.refreshToken,
@@ -657,6 +659,7 @@
     clearTimers();
     setSession(null);
     resetWalletState();
+    resetVerificationState();
     VS.auth.tab = 'login'; VS.auth.error = null;
     VS.auth.notice = { kind: 'warning', title: 'Session expired', message: 'Your access and refresh tokens are no longer valid. Please log in again.' };
     window.location.hash = '#/login';
@@ -673,10 +676,14 @@
       setSession(null);
       VS.auth.tab = 'login'; VS.auth.error = null;
       VS.auth.notice = { kind: 'info', title: 'Signed out', message: 'Your refresh token was revoked on the server (POST /auth/logout).' };
-      resetWalletState(); VS.inquiry.quote = null; VS.pay.result = null; VS.timeline.result = null; VS.support.lookup = null;
+      resetWalletState(); resetVerificationState(); VS.inquiry.quote = null; VS.pay.result = null; VS.timeline.result = null; VS.support.lookup = null;
       window.location.hash = '#/login';
       route();
     });
+  }
+
+  function resetVerificationState() {
+    VS.verification = { request: null, loaded: false, error: null, busy: false, note: '', notice: null };
   }
 
   function currentRoute() {
@@ -743,6 +750,72 @@
   // ---------------------------------------------------------------------------
   // Account view
   // ---------------------------------------------------------------------------
+  function verificationPanelBodyHtml() {
+    var v = VS.verification;
+    if (v.error) return errorBanner(v.error, 'Verification request failed');
+    if (v.notice) return bannerHtml('success', 'Verification', v.notice);
+    if (!v.loaded) return loadingBlock('Loading verification status…');
+    var r = v.request || { status: 'NONE' };
+    var status = String(r.status || 'NONE').toUpperCase();
+    if (status === 'PENDING') {
+      return '<div class="row-wrap"><span class="badge badge-warning"><span class="dot"></span>Pending review</span><span class="small muted">requested ' + esc(fmtDateTime(r.requestedAt)) + '</span></div>' +
+        (r.note ? '<div class="hint">Your note: ' + esc(r.note) + '</div>' : '') +
+        '<div class="hint">An admin will approve or decline this request. Your limits stay Basic until it is approved.</div>';
+    }
+    if (status === 'APPROVED' || status === 'ALREADY_VERIFIED') {
+      return '<div class="row-wrap"><span class="badge badge-success"><span class="dot"></span>Verified</span><span class="small muted">' + (r.decidedAt ? esc(fmtDateTime(r.decidedAt)) : '') + '</span></div>' +
+        '<div class="hint">Your account has the Verified limits (daily payment 30,000 EGP, daily top-up 100,000 EGP).</div>';
+    }
+    if (status === 'DECLINED') {
+      return '<div class="row-wrap"><span class="badge badge-danger"><span class="dot"></span>Request declined</span><span class="small muted">' + esc(fmtDateTime(r.decidedAt)) + '</span></div>' +
+        (r.decisionReason ? '<div class="hint">Reason: ' + esc(r.decisionReason) + '</div>' : '') +
+        '<div class="field"><label for="vf-note">Note (optional)</label><input id="vf-note" value="' + attr(v.note || '') + '" placeholder="Anything the admin should know" maxlength="500" /><div class="hint">You can send a new request.</div></div>' +
+        '<div class="form-actions"><button type="button" class="btn btn-primary btn-sm" id="vf-request"' + (v.busy ? ' disabled' : '') + '>' + icon('shield') + 'Request Verified upgrade again</button></div>';
+    }
+    return '<div class="row-wrap"><span class="badge badge-outline"><span class="dot"></span>Basic</span><span class="small muted">No request yet</span></div>' +
+      '<div class="field"><label for="vf-note">Note (optional)</label><input id="vf-note" value="' + attr(v.note || '') + '" placeholder="e.g. National ID ready for review" maxlength="500" /><div class="hint">An admin reviews the request and either verifies the account or declines it with a reason.</div></div>' +
+      '<div class="form-actions"><button type="button" class="btn btn-primary btn-sm" id="vf-request"' + (v.busy ? ' disabled' : '') + '>' + icon('shield') + 'Request Verified upgrade</button></div>';
+  }
+
+  function verificationPanelHtml() {
+    return '<section class="panel" id="vf-panel"><div class="panel-head"><div><div class="panel-title">' + icon('shield') + ' Verification level</div><div class="panel-sub"><code>POST /accounts/me/verification-request</code> · Basic → Verified by admin review.</div></div></div>' +
+      '<div class="panel-body">' + verificationPanelBodyHtml() + '</div></section>';
+  }
+
+  function refreshVerificationPanel() {
+    var panel = document.getElementById('vf-panel');
+    if (!panel) return;
+    panel.innerHTML = '<div class="panel-head"><div><div class="panel-title">' + icon('shield') + ' Verification level</div><div class="panel-sub"><code>POST /accounts/me/verification-request</code> · Basic → Verified by admin review.</div></div></div>' +
+      '<div class="panel-body">' + verificationPanelBodyHtml() + '</div>';
+    bindVerificationPanel();
+  }
+
+  function loadMyVerification() {
+    var v = VS.verification;
+    if (v.loaded || v.busy) return;
+    v.busy = true;
+    api('/accounts/me/verification-request').then(function (res) {
+      v.busy = false; v.loaded = true;
+      if (!res.ok) v.error = res; else { v.request = res.data; v.error = null; }
+      refreshVerificationPanel();
+    });
+  }
+
+  function bindVerificationPanel() {
+    var v = VS.verification;
+    var btn = document.getElementById('vf-request');
+    if (btn) btn.addEventListener('click', function () {
+      v.note = trimmed('vf-note');
+      v.busy = true; v.error = null; v.notice = null;
+      refreshVerificationPanel();
+      api('/accounts/me/verification-request', { method: 'POST', body: { note: v.note || undefined } }).then(function (res) {
+        v.busy = false; v.loaded = true;
+        if (!res.ok) v.error = res; else { v.request = res.data; v.error = null; v.notice = 'Request sent to the admin review queue.'; }
+        refreshVerificationPanel();
+      });
+    });
+  }
+
   function renderAccount(host) {
     var acct = session.account;
     var left = secondsLeft();
@@ -768,6 +841,7 @@
       '    <div class="panel-foot">Tokens and account info are persisted in this browser\'s localStorage until you log out.</div>' +
       '  </section>' +
       '  <div class="stack">' +
+      (role() === 'CUSTOMER' ? verificationPanelHtml() : '') +
       '    <section class="panel"><div class="panel-head"><div class="panel-title">API connection</div></div>' +
       '      <div class="panel-body">' +
       '        <div class="field"><label for="acct-base">API base URL</label><div class="input-row"><input id="acct-base" class="mono" type="url" value="' + attr(apiBase()) + '" spellcheck="false" /><button type="button" class="btn btn-secondary btn-sm" id="acct-apply-base">Apply</button></div><div class="hint">Default: <code>' + esc(defaultBase()) + '</code> (from <code>ui/config.js</code>). Changing it reloads the app session.</div></div>' +
@@ -815,6 +889,11 @@
       window.location.hash = '#/login';
       route();
     });
+
+    if (role() === 'CUSTOMER') {
+      loadMyVerification();
+      bindVerificationPanel();
+    }
   }
   function navJump(route, label) {
     return '<button type="button" class="btn btn-secondary btn-sm" data-jump="' + route + '">' + esc(label) + '</button>';
@@ -1139,6 +1218,10 @@
     for (var i = 0; i < fields.length; i++) {
       if (String(fields[i].name).toLowerCase() === 'requestedamount') return fields[i].required ? 'required' : 'optional';
     }
+    // Percentage/tiered fees depend on the principal, and catalog-added billers
+    // may not have a live inquiry, so let the customer supply the amount.
+    var strategy = String((biller && biller.feeStrategyType) || '').toUpperCase();
+    if (strategy === 'PERCENT_MIN' || strategy === 'PERCENTAGE' || strategy === 'TIERED') return 'optional';
     return 'none';
   }
   function currentService(biller, code) {
@@ -1212,6 +1295,10 @@
     var svc = currentService(selected, st.serviceCode);
     var fields = ((svc && svc.inputFields) || []).slice().sort(function (a, b) { return (a.displayOrder || 0) - (b.displayOrder || 0); });
     var amountMode = selected ? serviceNeedsAmount(selected, svc) : 'none';
+    // Customers pay for themselves: their account mobile is the subscriber identifier,
+    // so biller-specific subscriber fields (customerId / mobile / accountId / ...) are not shown.
+    var isCustomer = role() === 'CUSTOMER';
+    var accountMobile = (session && session.account && session.account.mobile) || '';
 
     var catalogHtml;
     if (st.billersError) catalogHtml = errorBanner(st.billersError, 'Could not load biller catalog');
@@ -1238,17 +1325,19 @@
       fieldsHtml += '<form class="form" id="inq-form" novalidate>' +
         (serviceOpts.length > 1 ? fieldHtml('inq-service', 'Service', { type: 'select', options: serviceOpts, value: svc ? svc.code : '' }) : '<input type="hidden" id="inq-service" value="' + attr(svc ? svc.code : '') + '" />') +
         '<div class="form-grid cols-2">' +
-        fields.map(function (f) {
-          var hint = '';
-          if (f.validationRegex) hint += 'Pattern: <code>' + esc(f.validationRegex) + '</code>';
-          if (f.dataType) hint += (hint ? ' · ' : '') + 'Type: ' + esc(f.dataType);
-          return fieldHtml('inq-f-' + f.name, f.label || f.name, { value: vals[f.name] || '', mono: true, required: !!f.required, placeholder: f.validationRegex ? (f.label || f.name) : '', hint: hint });
-        }).join('') +
+        (isCustomer
+          ? fieldHtml('inq-subscriber-ro', 'Subscriber identifier', { value: accountMobile, mono: true, disabled: true, hint: 'Taken from your signed-in account (<code>' + esc(session.account.id) + '</code>) — no need to type a customer ID, mobile or account number.' })
+          : fields.map(function (f) {
+            var hint = '';
+            if (f.validationRegex) hint += 'Pattern: <code>' + esc(f.validationRegex) + '</code>';
+            if (f.dataType) hint += (hint ? ' · ' : '') + 'Type: ' + esc(f.dataType);
+            return fieldHtml('inq-f-' + f.name, f.label || f.name, { value: vals[f.name] || '', mono: true, required: !!f.required, placeholder: f.validationRegex ? (f.label || f.name) : '', hint: hint });
+          }).join('')) +
         (amountMode !== 'none' ? fieldHtml('inq-requestedAmount', 'Requested amount (EGP)', { value: vals.__requestedAmount || '', placeholder: '50.00', inputmode: 'decimal', mono: true, required: amountMode === 'required', optional: amountMode !== 'required', hint: amountMode === 'required' ? 'Required for this biller — the billed amount equals the amount you enter.' : 'Optional — defaults to the biller\'s own balance lookup when omitted.' }) : '') +
         (role() === 'AGENT' ? fieldHtml('inq-customerId', 'Customer account ID (agent quoting for a customer)', { value: vals.__customerId || '', placeholder: 'e.g. 7', mono: true, optional: true, hint: 'Only honoured for AGENT quotes; customers always quote for themselves.' }) : '') +
         '</div>' +
         '<div class="form-actions"><button type="submit" class="btn btn-primary" id="inq-submit">' + icon('search') + 'Get quote</button><button type="button" class="btn btn-ghost btn-sm" id="inq-clear">Clear</button></div>' +
-        '<div class="hint">Sends <code>POST /quotes</code> with <code>{ billerCode, serviceCode, subscriberIdentifier, requestedAmount?, customerId? }</code>. Exactly one subscriber field is mapped to <code>subscriberIdentifier</code>.</div>' +
+        '<div class="hint">Sends <code>POST /quotes</code> with <code>{ billerCode, serviceCode, subscriberIdentifier' + (amountMode !== 'none' ? ', requestedAmount' : '') + (role() === 'AGENT' ? ', customerId?' : '') + ' }</code>. ' + (isCustomer ? 'As a customer, <code>subscriberIdentifier</code> is your account mobile.' : 'Exactly one subscriber field is mapped to <code>subscriberIdentifier</code>.') + '</div>' +
         '</form>';
     }
 
@@ -1271,7 +1360,7 @@
         actions: '<div class="form-actions"><button type="button" class="btn btn-primary" id="inq-proceed">' + icon('send') + 'Proceed to Pay →</button><button type="button" class="btn btn-secondary btn-sm" id="inq-copy-quote">' + icon('copy') + 'Copy quote ID</button></div>',
       });
     } else if (!st.error) {
-      resultHtml += '<div class="locked-note">' + icon('info') + '<div><strong>No quote yet</strong>Pick a biller, fill in the subscriber field' + (selected && amountMode === 'required' ? ' and the amount' : '') + ', then choose <em>Get quote</em>. The quote, bill amount, fee and total come straight from <code>POST /quotes</code>.</div></div>';
+      resultHtml += '<div class="locked-note">' + icon('info') + '<div><strong>No quote yet</strong>Pick a biller' + (isCustomer ? '' : ', fill in the subscriber field') + (selected && amountMode === 'required' ? ' and the amount' : '') + ', then choose <em>Get quote</em>. The quote, bill amount, fee and total come straight from <code>POST /quotes</code>.</div></div>';
     }
     resultHtml += '<details class="disclosure"><summary>All 8 payment states used by this demo</summary><div class="disclosure-body"><div class="stack-sm">' + allStatesLegend() + '<div class="hint">States returned by the API and shown as badges across the Pay and Timeline screens.</div></div></div></details>';
 
@@ -1313,10 +1402,12 @@
         var biller = VS.inquiry.billers.filter(function (b) { return b.code === VS.inquiry.selected; })[0];
         var service = currentService(biller, VS.inquiry.values.__serviceCode || VS.inquiry.serviceCode);
         var flds = (service && service.inputFields) || [];
-        var subscriber = '';
-        for (var i = 0; i < flds.length; i++) { if (VS.inquiry.values[flds[i].name]) { subscriber = VS.inquiry.values[flds[i].name]; break; } }
+        var subscriber = isCustomer ? accountMobile : '';
+        if (!isCustomer) {
+          for (var i = 0; i < flds.length; i++) { if (VS.inquiry.values[flds[i].name]) { subscriber = VS.inquiry.values[flds[i].name]; break; } }
+        }
         if (!subscriber) {
-          VS.inquiry.error = { status: 0, data: { code: 'CLIENT_VALIDATION', message: 'Enter the ' + ((flds[0] && (flds[0].label || flds[0].name)) || 'subscriber identifier') + ' before requesting a quote.' } };
+          VS.inquiry.error = { status: 0, data: { code: 'CLIENT_VALIDATION', message: isCustomer ? 'Your signed-in account has no mobile number to use as the subscriber identifier.' : 'Enter the ' + ((flds[0] && (flds[0].label || flds[0].name)) || 'subscriber identifier') + ' before requesting a quote.' } };
           VS.inquiry.quote = null; renderInquiry(host); return;
         }
         var payload = { billerCode: biller.code, subscriberIdentifier: subscriber };
@@ -1824,8 +1915,15 @@
     var tabs = [];
     if (hasRole('SUPPORT')) { tabs.push({ id: 'lookup', label: 'Payment lookup' }); tabs.push({ id: 'accounts', label: 'Block / unblock account' }); }
     if (hasRole('ADMIN', 'FINANCE_ANALYST')) tabs.push({ id: 'settlement', label: 'Settlement import' });
+    if (hasRole('ADMIN', 'FINANCE_ANALYST')) tabs.push({ id: 'batch', label: 'Batch payments' });
     if (hasRole('ADMIN', 'AUDITOR')) tabs.push({ id: 'audit', label: 'Audit logs' });
-    if (hasRole('ADMIN')) tabs.push({ id: 'reports', label: 'Daily totals' });
+    if (hasRole('ADMIN')) {
+      tabs.push({ id: 'catalog', label: 'Biller catalog' });
+      tabs.push({ id: 'config', label: 'Runtime config' });
+      tabs.push({ id: 'verification', label: 'Verification requests' });
+      tabs.push({ id: 'staff', label: 'Staff accounts' });
+      tabs.push({ id: 'reports', label: 'Daily totals' });
+    }
     return tabs;
   }
   function syncSettlementForm() {
@@ -1852,6 +1950,11 @@
     else if (st.tab === 'accounts') body = supportAccountsHtml(st);
     else if (st.tab === 'settlement') body = supportSettlementHtml(st);
     else if (st.tab === 'audit') body = supportAuditHtml(st);
+    else if (st.tab === 'catalog') body = supportCatalogHtml(st);
+    else if (st.tab === 'config') body = supportConfigHtml(st);
+    else if (st.tab === 'batch') body = supportBatchHtml(st);
+    else if (st.tab === 'verification') body = supportVerificationHtml(st);
+    else if (st.tab === 'staff') body = supportStaffHtml(st);
     else body = supportReportsHtml(st);
 
     host.innerHTML =
@@ -1885,6 +1988,11 @@
     });
     bindSupportTab(host);
     bindSupportAudit(host);
+    bindSupportCatalog(host);
+    bindSupportConfig(host);
+    bindSupportBatch(host);
+    bindSupportVerification(host);
+    bindSupportStaff(host);
     bindSupportReports(host);
   }
 
@@ -2166,6 +2274,574 @@
     var prev = document.getElementById('au-prev'), next = document.getElementById('au-next');
     if (prev) prev.addEventListener('click', function () { if (st.audit && Number(st.audit.page) > 1) run(Number(st.audit.page) - 1); });
     if (next) next.addEventListener('click', function () { if (st.audit && st.audit.hasNext) run(Number(st.audit.page) + 1); });
+  }
+
+  // ---- Admin catalog ----
+  var BILLER_TYPE_OPTIONS = ['LIVE', 'BATCH'];
+  var FEE_STRATEGY_OPTIONS = ['FIXED', 'PERCENT_MIN', 'TIERED'];
+  var SERVICE_KIND_OPTIONS = ['ELECTRICITY', 'WATER', 'MOBILE_TOPUP', 'INTERNET'];
+
+  function optionsOf(values, selected) {
+    return values.map(function (v) { return { value: v, label: v === selected ? v + ' (current)' : v }; });
+  }
+  function statusOptions(active) {
+    return [{ value: 'true', label: 'Active' }, { value: 'false', label: 'Disabled' }].map(function (o) {
+      return { value: o.value, label: o.value === String(!!active) ? o.label + ' (current)' : o.label };
+    });
+  }
+  function uiError(message) {
+    return { status: 0, data: { code: 'CLIENT_VALIDATION', message: message } };
+  }
+
+  // Strategy-aware fee fields: the keys the billing fee strategies actually read.
+  var FEE_FIELDS = {
+    FIXED: [{ key: 'fee', label: 'Fee (EGP)', placeholder: '2.50', money: true }],
+    PERCENT_MIN: [
+      { key: 'rate', label: 'Rate (decimal)', placeholder: '0.015', money: false },
+      { key: 'minimumFee', label: 'Minimum fee (EGP)', placeholder: '1.00', money: true },
+    ],
+    TIERED: [
+      { key: 'threshold', label: 'Threshold (EGP)', placeholder: '200.00', money: true },
+      { key: 'tier1Fee', label: 'Fee at/below threshold (EGP)', placeholder: '2.00', money: true },
+      { key: 'tier2Fee', label: 'Fee above threshold (EGP)', placeholder: '4.00', money: true },
+    ],
+  };
+  function feeStrategyId(scope) { return 'cat-' + scope + '-fee'; }
+  function feeContainerId(scope) { return 'cat-' + scope + '-fee-fields'; }
+  function feeFieldId(scope, key) { return 'fee-' + scope + '-' + key; }
+
+  function feeFieldsInnerHtml(scope, strategy, config) {
+    var fields = FEE_FIELDS[strategy] || FEE_FIELDS.FIXED;
+    var cfg = config || {};
+    return '<div class="form-grid cols-2">' + fields.map(function (f) {
+      return fieldHtml(feeFieldId(scope, f.key), f.label, {
+        value: cfg[f.key] !== undefined && cfg[f.key] !== null ? cfg[f.key] : '',
+        placeholder: f.placeholder,
+        mono: true,
+        required: true,
+      });
+    }).join('') + '</div>' +
+      '<div class="hint">Strategy <code>' + esc(strategy) + '</code> reads ' +
+      (FEE_FIELDS[strategy] || []).map(function (f) { return '<code>' + esc(f.key) + '</code>'; }).join(', ') +
+      (strategy === 'PERCENT_MIN' ? '. Rate is a decimal: <code>0.015</code> = 1.5%.' : '.') + '</div>';
+  }
+
+  function feeFieldsContainer(scope, strategy, config) {
+    return '<div id="' + attr(feeContainerId(scope)) + '" data-strategy="' + attr(strategy) + '">' +
+      feeFieldsInnerHtml(scope, strategy, config) + '</div>';
+  }
+
+  function readFeeConfig(scope, strategy) {
+    var fields = FEE_FIELDS[strategy] || FEE_FIELDS.FIXED;
+    var config = {};
+    for (var i = 0; i < fields.length; i++) {
+      var f = fields[i];
+      var value = trimmed(feeFieldId(scope, f.key));
+      if (!value) return { error: f.label + ' is required for ' + strategy + '.' };
+      var re = f.money ? /^\d+(\.\d{1,2})?$/ : /^\d+(\.\d{1,4})?$/;
+      if (!re.test(value)) return { error: f.label + ' is not a valid ' + (f.money ? 'EGP amount (up to 2 dp)' : 'decimal (up to 4 dp)') + '.' };
+      config[f.key] = value;
+    }
+    return { value: config };
+  }
+
+  function bindFeeStrategy(scope) {
+    var select = document.getElementById(feeStrategyId(scope));
+    if (!select) return;
+    select.addEventListener('change', function () {
+      var box = document.getElementById(feeContainerId(scope));
+      if (!box) return;
+      var previous = box.getAttribute('data-strategy') || 'FIXED';
+      var values = {};
+      (FEE_FIELDS[previous] || []).forEach(function (f) { values[f.key] = trimmed(feeFieldId(scope, f.key)); });
+      box.setAttribute('data-strategy', select.value);
+      box.innerHTML = feeFieldsInnerHtml(scope, select.value, values);
+    });
+  }
+
+  function loadAdminCatalog(host) {
+    var st = VS.support;
+    st.catalogBusy = true;
+    st.catalogError = null;
+    renderSupport(host);
+    api('/admin/billers').then(function (res) {
+      st.catalogBusy = false;
+      if (!res.ok) { st.catalogError = res; st.catalog = []; }
+      else { st.catalogError = null; st.catalog = res.data || []; }
+      renderSupport(host);
+    });
+  }
+
+  function supportCatalogHtml(st) {
+    if (st.catalogBusy && !st.catalog) return '<section class="panel">' + loadingBlock('Loading biller catalog…') + '</section>';
+    var out = '';
+    if (st.catalogError) out += errorBanner(st.catalogError, 'Catalog request failed');
+    if (st.catalogNotice) out += bannerHtml('success', 'Catalog updated', st.catalogNotice);
+    if (!st.catalog) return out || '<section class="panel">' + loadingBlock('Loading biller catalog…') + '</section>';
+
+    var addForm = '<details class="disclosure"><summary>Add a biller</summary><div class="disclosure-body"><form class="form" id="cat-add-biller" novalidate>' +
+      '<div class="form-grid cols-2">' +
+        fieldHtml('cat-new-code', 'Biller code', { mono: true, required: true, placeholder: 'e.g. GASCO', hint: '2–30 characters: letters, digits or underscore.' }) +
+        fieldHtml('cat-new-name', 'Name', { required: true, placeholder: 'e.g. GasCo' }) +
+        fieldHtml('cat-new-type', 'Biller type', { type: 'select', options: optionsOf(BILLER_TYPE_OPTIONS), value: 'LIVE' }) +
+        fieldHtml('cat-new-fee', 'Fee strategy', { type: 'select', options: optionsOf(FEE_STRATEGY_OPTIONS), value: 'FIXED' }) +
+        fieldHtml('cat-new-active', 'Status', { type: 'select', options: [{ value: 'true', label: 'Active' }, { value: 'false', label: 'Disabled' }], value: 'true' }) +
+      '</div>' +
+      feeFieldsContainer('new', 'FIXED', {}) +
+      '<div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">' + icon('plus') + 'Create biller</button></div>' +
+      '</form></div></details>';
+
+    var cards = st.catalog.map(function (b) {
+      var bid = String(b.id);
+      var services = b.services || [];
+      var serviceForms = services.map(function (s) {
+        var sid = String(s.id);
+        return '<form class="form cat-service" data-cat-service="' + attr(bid + ':' + sid) + '" novalidate>' +
+          '<div class="form-grid cols-2">' +
+            fieldHtml('cat-s-' + bid + '-' + sid + '-name', 'Service name', { value: s.name, required: true }) +
+            fieldHtml('cat-s-' + bid + '-' + sid + '-kind', 'Service kind', { type: 'select', options: optionsOf(SERVICE_KIND_OPTIONS, s.serviceKind), value: s.serviceKind }) +
+            fieldHtml('cat-s-' + bid + '-' + sid + '-active', 'Service status', { type: 'select', options: statusOptions(s.isActive), value: String(!!s.isActive) }) +
+          '</div>' +
+          '<div class="form-actions"><span class="badge badge-outline badge-sm mono">' + esc(s.code) + '</span><button type="submit" class="btn btn-secondary btn-sm">' + icon('check') + 'Save service</button></div>' +
+          '</form>';
+      }).join('');
+
+      var addService = '<details class="disclosure"><summary>Add a service to ' + esc(b.code) + '</summary><div class="disclosure-body"><form class="form" data-cat-add-service="' + attr(bid) + '" novalidate>' +
+        '<div class="form-grid cols-2">' +
+          fieldHtml('cat-as-' + bid + '-code', 'Service code', { mono: true, required: true, placeholder: 'e.g. GAS' }) +
+          fieldHtml('cat-as-' + bid + '-name', 'Service name', { required: true, placeholder: 'e.g. Gas bill' }) +
+          fieldHtml('cat-as-' + bid + '-kind', 'Service kind', { type: 'select', options: optionsOf(SERVICE_KIND_OPTIONS), value: SERVICE_KIND_OPTIONS[0] }) +
+          fieldHtml('cat-as-' + bid + '-active', 'Status', { type: 'select', options: [{ value: 'true', label: 'Active' }, { value: 'false', label: 'Disabled' }], value: 'true' }) +
+        '</div>' +
+        '<div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">' + icon('plus') + 'Add service</button></div>' +
+        '</form></div></details>';
+
+      return '<section class="panel">' +
+        '<div class="panel-head"><div><div class="panel-title"><span class="mono">' + esc(b.code) + '</span> ' + (b.isActive ? '<span class="badge badge-success badge-sm"><span class="dot"></span>Active</span>' : '<span class="badge badge-danger badge-sm"><span class="dot"></span>Disabled</span>') + '</div><div class="panel-sub">#' + esc(bid) + ' · ' + esc(b.billerType) + ' · ' + esc(b.feeStrategyType) + ' · ' + services.length + ' service(s)</div></div></div>' +
+        '<div class="panel-body"><form class="form" data-cat-biller="' + attr(bid) + '" novalidate>' +
+          '<div class="form-grid cols-2">' +
+            fieldHtml('cat-b-' + bid + '-name', 'Name', { value: b.name, required: true }) +
+            fieldHtml('cat-b-' + bid + '-type', 'Biller type', { type: 'select', options: optionsOf(BILLER_TYPE_OPTIONS, b.billerType), value: b.billerType }) +
+            fieldHtml('cat-b-' + bid + '-fee', 'Fee strategy', { type: 'select', options: optionsOf(FEE_STRATEGY_OPTIONS, b.feeStrategyType), value: b.feeStrategyType }) +
+            fieldHtml('cat-b-' + bid + '-active', 'Status', { type: 'select', options: statusOptions(b.isActive), value: String(!!b.isActive) }) +
+          '</div>' +
+          feeFieldsContainer('b-' + bid, b.feeStrategyType, b.feeConfig || {}) +
+          '<div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">' + icon('check') + 'Save biller</button></div>' +
+        '</form>' +
+        (serviceForms ? '<div class="stack-sm" style="margin-top:14px"><div class="meta-label">Services</div>' + serviceForms + '</div>' : '<div class="hint" style="margin-top:10px">No services yet.</div>') +
+        '<div style="margin-top:10px">' + addService + '</div>' +
+        '</div></section>';
+    }).join('');
+
+    return out + '<div class="row-wrap" style="margin-bottom:10px"><button type="button" class="btn btn-secondary btn-sm" id="cat-reload">' + icon('refresh') + 'Reload catalog</button></div>' +
+      '<div class="stack">' + addForm + cards + '</div>';
+  }
+
+  function afterCatalogMutation(res, host) {
+    var st = VS.support;
+    if (!res.ok) { st.catalogError = res; st.catalogNotice = null; renderSupport(host); return; }
+    st.catalogError = null;
+    st.catalogNotice = 'Admin catalog change saved and audited.';
+    st.catalog = null;
+    loadAdminCatalog(host);
+  }
+
+  function bindSupportCatalog(host) {
+    var st = VS.support;
+    if (st.tab !== 'catalog') return;
+    if (!st.catalog && !st.catalogBusy) { loadAdminCatalog(host); return; }
+
+    var reload = document.getElementById('cat-reload');
+    if (reload) reload.addEventListener('click', function () { st.catalog = null; st.catalogError = null; loadAdminCatalog(host); });
+
+    bindFeeStrategy('new');
+    (st.catalog || []).forEach(function (b) { bindFeeStrategy('b-' + String(b.id)); });
+
+    var add = document.getElementById('cat-add-biller');
+    if (add) add.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var strategy = val('cat-new-fee');
+      var fee = readFeeConfig('new', strategy);
+      if (fee.error) { st.catalogError = uiError(fee.error); renderSupport(host); return; }
+      api('/admin/billers', {
+        method: 'POST',
+        body: {
+          code: trimmed('cat-new-code'), name: trimmed('cat-new-name'),
+          billerType: val('cat-new-type'), feeStrategyType: strategy,
+          feeConfig: fee.value,
+          isActive: val('cat-new-active') === 'true',
+        },
+      }).then(function (res) { afterCatalogMutation(res, host); });
+    });
+
+    Array.prototype.forEach.call(host.querySelectorAll('[data-cat-biller]'), function (form) {
+      var bid = form.getAttribute('data-cat-biller');
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var strategy = val('cat-b-' + bid + '-fee');
+        var fee = readFeeConfig('b-' + bid, strategy);
+        if (fee.error) { st.catalogError = uiError(fee.error); renderSupport(host); return; }
+        api('/admin/billers/' + encodeURIComponent(bid), {
+          method: 'PATCH',
+          body: {
+            name: trimmed('cat-b-' + bid + '-name'),
+            billerType: val('cat-b-' + bid + '-type'),
+            feeStrategyType: strategy,
+            feeConfig: fee.value,
+            isActive: val('cat-b-' + bid + '-active') === 'true',
+          },
+        }).then(function (res) { afterCatalogMutation(res, host); });
+      });
+    });
+
+    Array.prototype.forEach.call(host.querySelectorAll('[data-cat-service]'), function (form) {
+      var parts = String(form.getAttribute('data-cat-service')).split(':');
+      var bid = parts[0], sid = parts[1];
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        api('/admin/billers/' + encodeURIComponent(bid) + '/services/' + encodeURIComponent(sid), {
+          method: 'PATCH',
+          body: {
+            name: trimmed('cat-s-' + bid + '-' + sid + '-name'),
+            serviceKind: val('cat-s-' + bid + '-' + sid + '-kind'),
+            isActive: val('cat-s-' + bid + '-' + sid + '-active') === 'true',
+          },
+        }).then(function (res) { afterCatalogMutation(res, host); });
+      });
+    });
+
+    Array.prototype.forEach.call(host.querySelectorAll('[data-cat-add-service]'), function (form) {
+      var bid = form.getAttribute('data-cat-add-service');
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        api('/admin/billers/' + encodeURIComponent(bid) + '/services', {
+          method: 'POST',
+          body: {
+            code: trimmed('cat-as-' + bid + '-code'),
+            name: trimmed('cat-as-' + bid + '-name'),
+            serviceKind: val('cat-as-' + bid + '-kind'),
+            isActive: val('cat-as-' + bid + '-active') === 'true',
+          },
+        }).then(function (res) { afterCatalogMutation(res, host); });
+      });
+    });
+  }
+
+  // ---- Runtime configuration ----
+  function loadAdminConfig(host) {
+    var st = VS.support;
+    st.configBusy = true;
+    st.configError = null;
+    renderSupport(host);
+    api('/admin/config').then(function (res) {
+      st.configBusy = false;
+      if (!res.ok) { st.configError = res; st.config = []; }
+      else { st.configError = null; st.config = res.data || []; }
+      renderSupport(host);
+    });
+  }
+
+  function supportConfigHtml(st) {
+    if (st.configBusy && !st.config) return '<section class="panel">' + loadingBlock('Loading runtime configuration…') + '</section>';
+    var out = '';
+    if (st.configError) out += errorBanner(st.configError, 'Configuration request failed');
+    if (st.configNotice) out += bannerHtml('success', 'Configuration updated', st.configNotice);
+    if (!st.config) return out || '<section class="panel">' + loadingBlock('Loading runtime configuration…') + '</section>';
+
+    var rows = st.config.map(function (e) {
+      var editable = !!e.isRuntimeEditable;
+      return '<tr>' +
+        '<td class="mono small">' + esc(e.key) + '<div class="small muted">updated ' + esc(fmtDateTime(e.updatedAt)) + (e.updatedBy ? ' by #' + esc(e.updatedBy) : '') + '</div></td>' +
+        '<td><input id="cfg-' + attr(e.key) + '" class="mono" value="' + attr(e.value) + '"' + (editable ? '' : ' disabled') + ' /></td>' +
+        '<td>' + (editable ? '<span class="badge badge-success badge-sm">editable</span>' : '<span class="badge badge-neutral badge-sm">protected</span>') + '</td>' +
+        '<td class="actions-cell">' + (editable ? '<button type="button" class="btn btn-secondary btn-sm" data-cfg-save="' + attr(e.key) + '">' + icon('check') + 'Save</button>' : '<span class="small muted">static rule</span>') + '</td>' +
+        '</tr>';
+    }).join('');
+
+    return out + '<div class="grid grid-admin">' +
+      '<section class="panel"><div class="panel-head"><div><div class="panel-title"><span class="step-num">1</span>Runtime configuration</div><div class="panel-sub"><code>GET /admin/config</code> · <code>PATCH /admin/config/:key</code> · ADMIN only. Fees, promotions and payment/top-up limits are editable; core rules are protected.</div></div><div class="panel-actions"><button type="button" class="btn btn-secondary btn-sm" id="cfg-reload">' + icon('refresh') + 'Reload</button></div></div>' +
+      '<div class="panel-body">' +
+      fieldHtml('cfg-reason', 'Reason (required for every save)', { value: st.configReason || '', placeholder: 'e.g. Lower Basic daily limit for pilot', required: true, hint: 'Minimum 5 characters. Stored in the audit trail.' }) +
+      '<div class="table-wrap"><table class="table table-compact"><thead><tr><th>Key</th><th>Value</th><th>State</th><th class="actions-cell">Action</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '</div><div class="panel-foot">Changes are read by the running API on the next request; no redeploy or restart is needed.</div></section>' +
+      '</div>';
+  }
+
+  function bindSupportConfig(host) {
+    var st = VS.support;
+    if (st.tab !== 'config') return;
+    if (!st.config && !st.configBusy) { loadAdminConfig(host); return; }
+    var reload = document.getElementById('cfg-reload');
+    if (reload) reload.addEventListener('click', function () { st.config = null; st.configError = null; loadAdminConfig(host); });
+    Array.prototype.forEach.call(host.querySelectorAll('[data-cfg-save]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-cfg-save');
+        var reason = trimmed('cfg-reason');
+        st.configReason = reason;
+        if (reason.length < 5) { st.configError = uiError('Enter a reason of at least 5 characters before saving.'); renderSupport(host); return; }
+        btn.disabled = true;
+        api('/admin/config/' + encodeURIComponent(key), { method: 'PATCH', body: { value: val('cfg-' + key), reason: reason } }).then(function (res) {
+          if (!res.ok) {
+            st.configError = res;
+            st.configNotice = null;
+            renderSupport(host);
+            return;
+          }
+          st.configError = null;
+          st.configNotice = 'Saved ' + key + '.';
+          st.config = null;
+          loadAdminConfig(host);
+        });
+      });
+    });
+  }
+
+  // ---- Batch payments (BATCH billers) ----
+  function loadBatchBillers(host) {
+    var st = VS.support;
+    if (st.billers !== null) return;
+    st.billers = []; // re-entry guard; replaced when the catalog arrives
+    api('/billers').then(function (res) {
+      if (res.ok && res.data && Array.isArray(res.data.billers)) {
+        st.billers = res.data.billers.map(function (b) { return { code: b.code, name: b.name }; });
+        if (!st.batchBiller && st.billers.length) st.batchBiller = st.billers[0].code;
+      } else {
+        st.batchUploadError = res;
+      }
+      renderSupport(host);
+    });
+  }
+
+  /** Turns the uploaded batch CSV into an editable result draft (all PAID by default). */
+  function resultDraftFromBatch(csv) {
+    var lines = String(csv || '').split(/\r?\n/).filter(function (line) { return line.trim(); });
+    var out = ['paylinkReference,status,billerReference,amountPiasters'];
+    for (var i = 1; i < lines.length; i++) {
+      var cols = lines[i].split(',');
+      if (cols.length < 4) continue;
+      out.push([String(cols[0]).trim(), 'PAID', '', String(cols[3]).trim()].join(','));
+    }
+    return out.join('\n') + '\n';
+  }
+
+  function supportBatchHtml(st) {
+    var out = '';
+    if (st.batchUploadError) out += errorBanner(st.batchUploadError, 'Batch upload failed');
+    if (st.batchResultError) out += errorBanner(st.batchResultError, 'Result import failed');
+    var billerOpts = (st.billers || []).map(function (b) { return { value: b.code, label: b.code + ' — ' + b.name }; });
+    var upload = st.batchUpload;
+    var summary = st.batchSummary;
+    return '<div class="grid grid-admin">' +
+      '<section class="panel"><div class="panel-head"><div><div class="panel-title"><span class="step-num">1</span>Send a daily batch</div><div class="panel-sub"><code>POST /reconciliation/batches/:billerCode</code> · ADMIN / FINANCE_ANALYST. Choose the company (biller) that receives the batch. FundsHeld payments for the Cairo date move to SentToBiller.</div></div></div>' +
+      '  <div class="panel-body">' +
+      (st.billers === null ? loadingBlock('Loading billers…') :
+        '<div class="form-grid cols-2">' +
+          fieldHtml('bt-biller', 'Company (biller)', { type: 'select', options: billerOpts, value: st.batchBiller || (billerOpts[0] && billerOpts[0].value) || '' }) +
+          fieldHtml('bt-date', 'Cairo business date', { value: st.batchDate || todayCairo(), placeholder: 'YYYY-MM-DD', mono: true, hint: 'Only payments on this business date are batched.' }) +
+        '</div>' +
+        '<div class="form-actions"><button type="button" class="btn btn-primary" id="bt-upload"' + (st.batchUploadBusy ? ' disabled' : '') + '>' + icon('send') + (st.batchUploadBusy ? 'Generating…' : 'Generate & upload batch') + '</button></div>' +
+        '<div class="hint">The generated CSV is returned for you to hand to the company. Only <code>NETCO</code> has a result-file parser today; the batch upload works for any biller.</div>') +
+      '</div></section>' +
+      '<div class="stack">' +
+      (upload
+        ? '<section class="panel"><div class="panel-head"><div><div class="panel-title">' + icon('check') + ' Batch generated <span class="badge badge-success badge-sm">' + esc(upload.paymentCount) + ' payment(s)</span></div><div class="panel-sub"><span class="mono">' + esc(upload.batchFileName) + '</span> · ' + esc(upload.businessDate) + '</div></div></div>' +
+          '<div class="panel-body"><pre class="code-block">' + esc(upload.csv) + '</pre></div></section>'
+        : '') +
+      '<section class="panel"><div class="panel-head"><div><div class="panel-title"><span class="step-num">2</span>Import the result file</div><div class="panel-sub"><code>POST /reconciliation/batches/:billerCode/results</code> · PAID completes, REFUSED refunds. Missing/malformed lines are flagged, never refunded.</div></div></div>' +
+      '  <div class="panel-body">' +
+      fieldHtml('bt-raw', 'Result CSV (editable)', { type: 'textarea', rows: 8, mono: true, value: st.batchRaw || '', placeholder: 'paylinkReference,status,billerReference,amountPiasters\nPL-...,PAID,NETCO-REF-1,20000', required: true, hint: 'Status accepts PAID/SUCCESS/CONFIRMED or REFUSED/FAILED/DECLINED. amountPiasters must match the payment principal.' }) +
+      '    <div class="form-actions">' +
+      (st.batchUpload ? '<button type="button" class="btn btn-secondary btn-sm" id="bt-generate-result">' + icon('file') + 'Generate editable result draft</button>' : '') +
+      '<button type="button" class="btn btn-primary" id="bt-import"' + (st.batchResultBusy ? ' disabled' : '') + '>' + icon('send') + (st.batchResultBusy ? 'Importing…' : 'Import result file') + '</button></div>' +
+      (summary ? '<div class="summary-grid">' + Object.keys(summary).map(function (k) { return '<div class="summary-cell"><div class="k">' + esc(k) + '</div><div class="v">' + esc(summary[k]) + '</div></div>'; }).join('') + '</div>' : '') +
+      '  </div></section>' +
+      '</div></div>';
+  }
+
+  function bindSupportBatch(host) {
+    var st = VS.support;
+    if (st.tab !== 'batch') return;
+    if (!st.billers) { loadBatchBillers(host); return; }
+    var upload = document.getElementById('bt-upload');
+    if (upload) upload.addEventListener('click', function () {
+      var code = val('bt-biller');
+      st.batchBiller = code;
+      st.batchDate = trimmed('bt-date') || todayCairo();
+      st.batchUploadBusy = true; st.batchUploadError = null; st.batchUpload = null; st.batchSummary = null;
+      renderSupport(host);
+      api('/reconciliation/batches/' + encodeURIComponent(code), { method: 'POST', body: { businessDate: st.batchDate } }).then(function (res) {
+        st.batchUploadBusy = false;
+        if (!res.ok) st.batchUploadError = res; else st.batchUpload = res.data;
+        renderSupport(host);
+      });
+    });
+    var gen = document.getElementById('bt-generate-result');
+    if (gen) gen.addEventListener('click', function () {
+      st.batchRaw = resultDraftFromBatch(st.batchUpload && st.batchUpload.csv);
+      st.batchSummary = null;
+      st.batchResultError = null;
+      renderSupport(host);
+    });
+    var imp = document.getElementById('bt-import');
+    if (imp) imp.addEventListener('click', function () {
+      var code = val('bt-biller');
+      var raw = val('bt-raw');
+      st.batchBiller = code; st.batchRaw = raw;
+      if (!raw.trim()) { st.batchResultError = uiError('Paste the result CSV before importing.'); renderSupport(host); return; }
+      st.batchResultBusy = true; st.batchResultError = null; st.batchSummary = null;
+      renderSupport(host);
+      api('/reconciliation/batches/' + encodeURIComponent(code) + '/results', { method: 'POST', body: { raw: raw, businessDate: st.batchDate } }).then(function (res) {
+        st.batchResultBusy = false;
+        if (!res.ok) st.batchResultError = res; else st.batchSummary = res.data;
+        renderSupport(host);
+      });
+    });
+  }
+
+  // ---- Verification requests ----
+  function loadVerificationRequests(host) {
+    var st = VS.support;
+    st.verifBusy = true; st.verifError = null;
+    renderSupport(host);
+    api('/admin/verification-requests?status=PENDING').then(function (res) {
+      st.verifBusy = false;
+      if (!res.ok) { st.verifError = res; st.verifRequests = []; }
+      else { st.verifRequests = res.data || []; }
+      renderSupport(host);
+    });
+  }
+
+  function supportVerificationHtml(st) {
+    var out = '';
+    if (st.verifError) out += errorBanner(st.verifError, 'Verification request failed');
+    if (st.directError) out += errorBanner(st.directError, 'Direct verification failed');
+    if (st.directResult) out += bannerHtml('success', 'Account verified', 'Account #' + esc(st.directResult.id) + ' is now ' + esc(st.directResult.verificationLevel) + '.');
+    if (st.verifResult) out += bannerHtml('success', 'Request ' + esc(st.verifResult.status), 'Request #' + esc(st.verifResult.id) + ' for account #' + esc(st.verifResult.accountId) + '.');
+
+    var list;
+    if (st.verifRequests === null) list = loadingBlock('Loading pending requests…');
+    else if (!st.verifRequests.length) list = emptyBlock('No pending requests', 'Customers have not requested a Verified upgrade.', 'user');
+    else list = st.verifRequests.map(function (r) {
+      return '<div class="attempt-row"><span class="idx">#' + esc(r.id) + '</span>' +
+        '<span class="badge badge-warning badge-sm">' + esc(r.status) + '</span>' +
+        '<span>account <span class="mono">#' + esc(r.accountId) + '</span></span>' +
+        '<span class="muted small">' + esc(fmtDateTime(r.requestedAt)) + '</span>' +
+        (r.note ? '<span class="small break">' + esc(r.note) + '</span>' : '') +
+        '<span class="row-wrap"><button type="button" class="btn btn-primary btn-sm" data-vf-approve="' + attr(r.id) + '">Approve</button>' +
+        '<button type="button" class="btn btn-danger-soft btn-sm" data-vf-decline="' + attr(r.id) + '">Decline</button></span></div>';
+    }).join('');
+
+    return '<div class="grid grid-admin">' +
+      '<section class="panel"><div class="panel-head"><div><div class="panel-title"><span class="step-num">1</span>Verify an account directly</div><div class="panel-sub"><code>PATCH /accounts/:id/verification</code> · ADMIN · Basic → Verified without a customer request.</div></div></div>' +
+      '  <div class="panel-body"><form class="form" id="vf-direct-form" novalidate>' +
+      '    <div class="form-grid cols-2">' +
+           fieldHtml('vf-account', 'Account ID', { mono: true, required: true, placeholder: 'e.g. 7' }) +
+           fieldHtml('vf-reason', 'Reason', { required: true, placeholder: 'e.g. KYC documents reviewed', hint: '5–255 characters, stored in the audit trail.' }) +
+      '    </div>' +
+      '    <div class="form-actions"><button type="submit" class="btn btn-primary" id="vf-verify"' + (st.directBusy ? ' disabled' : '') + '>' + icon('shield') + 'Verify account</button></div>' +
+      '  </form></div></section>' +
+      '<div class="stack">' + out +
+      '<section class="panel"><div class="panel-head"><div><div class="panel-title"><span class="step-num">2</span>Pending Basic → Verified requests</div><div class="panel-sub"><code>GET /admin/verification-requests?status=PENDING</code> · approve or decline with an audited reason.</div></div><div class="panel-actions"><button type="button" class="btn btn-secondary btn-sm" id="vf-reload">' + icon('refresh') + 'Reload</button></div></div>' +
+      '  <div class="panel-body">' +
+           fieldHtml('vf-decision-reason', 'Decision reason (used by approve/decline)', { value: st.verifReason || '', placeholder: 'e.g. KYC documents reviewed', required: true }) +
+      '    <div class="stack-sm">' + list + '</div>' +
+      '  </div></section></div></div>';
+  }
+
+  function bindSupportVerification(host) {
+    var st = VS.support;
+    if (st.tab !== 'verification') return;
+    if (st.verifRequests === null && !st.verifBusy) { loadVerificationRequests(host); return; }
+
+    var direct = document.getElementById('vf-direct-form');
+    if (direct) direct.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var id = trimmed('vf-account'), reason = trimmed('vf-reason');
+      st.directBusy = true; st.directError = null; st.directResult = null;
+      api('/accounts/' + encodeURIComponent(id) + '/verification', { method: 'PATCH', body: { reason: reason } }).then(function (res) {
+        st.directBusy = false;
+        if (!res.ok) st.directError = res; else st.directResult = res.data;
+        renderSupport(host);
+      });
+    });
+
+    document.getElementById('vf-reload').addEventListener('click', function () { st.verifRequests = null; loadVerificationRequests(host); });
+
+    function decide(id, decision) {
+      var reason = trimmed('vf-decision-reason');
+      st.verifReason = reason;
+      if (reason.length < 5) { st.verifError = uiError('Enter a decision reason of at least 5 characters.'); renderSupport(host); return; }
+      st.verifBusy = true; st.verifError = null; st.verifResult = null;
+      api('/admin/verification-requests/' + encodeURIComponent(id) + '/' + decision, { method: 'POST', body: { reason: reason } }).then(function (res) {
+        st.verifBusy = false;
+        if (!res.ok) {
+          st.verifError = res;
+          renderSupport(host);
+          return;
+        }
+        st.verifError = null;
+        st.verifResult = res.data;
+        st.verifRequests = null;
+        loadVerificationRequests(host);
+      });
+    }
+    Array.prototype.forEach.call(host.querySelectorAll('[data-vf-approve]'), function (b) {
+      b.addEventListener('click', function () { decide(b.getAttribute('data-vf-approve'), 'approve'); });
+    });
+    Array.prototype.forEach.call(host.querySelectorAll('[data-vf-decline]'), function (b) {
+      b.addEventListener('click', function () { decide(b.getAttribute('data-vf-decline'), 'decline'); });
+    });
+  }
+
+  // ---- Staff accounts ----
+  function supportStaffHtml(st) {
+    var out = '';
+    if (st.staffError) out += errorBanner(st.staffError, 'Account creation failed');
+    if (st.staffResult) {
+      out += '<div class="result-card success"><div class="result-head"><div class="result-title">' + icon('check') + 'Account created</div></div>' +
+        '<div class="meta-grid">' +
+        kv('Account ID', st.staffResult.id, true) + kv('Mobile', st.staffResult.mobile, true) +
+        kv('Full name', st.staffResult.fullName) + kv('Role', st.staffResult.role) +
+        kv('Verification', st.staffResult.verificationLevel) + kv('Status', st.staffResult.status) +
+        '</div><div class="hint">The account can log in immediately with the password you set.</div></div>';
+    }
+    return '<div class="grid grid-admin">' +
+      '<section class="panel"><div class="panel-head"><div><div class="panel-title"><span class="step-num">1</span>Create an agent / staff account</div><div class="panel-sub"><code>POST /admin/accounts</code> · ADMIN only · creates the account, login credential and wallet.</div></div></div>' +
+      '  <div class="panel-body"><form class="form" id="staff-form" novalidate>' +
+      '    <div class="form-grid cols-2">' +
+           fieldHtml('staff-mobile', 'Mobile number', { placeholder: '01xxxxxxxxx', required: true, inputmode: 'tel' }) +
+           fieldHtml('staff-name', 'Full name', { placeholder: 'e.g. Agent Mona', required: true }) +
+           fieldHtml('staff-password', 'Password', { type: 'password', required: true, hint: 'At least 8 characters with one letter and one digit.' }) +
+           fieldHtml('staff-role', 'Role', { type: 'select', options: [{ value: 'AGENT', label: 'AGENT' }, { value: 'SUPPORT', label: 'SUPPORT' }, { value: 'FINANCE_ANALYST', label: 'FINANCE_ANALYST' }, { value: 'AUDITOR', label: 'AUDITOR' }], value: 'AGENT' }) +
+      '    </div>' +
+      '    <div class="form-actions"><button type="submit" class="btn btn-primary" id="staff-submit"' + (st.staffBusy ? ' disabled' : '') + '>' + icon('users') + (st.staffBusy ? 'Creating…' : 'Create account') + '</button></div>' +
+      '  </form></div>' +
+      '  <div class="panel-foot">Agents get their own wallet and can pay bills or top up customers with cash. Admin accounts cannot be created here.</div>' +
+      '</section>' +
+      '<div class="stack">' + (out || '<div class="locked-note">' + icon('info') + '<div><strong>No account created yet</strong>Fill in the form and choose <em>Create account</em>.</div></div>') + '</div>' +
+      '</div>';
+  }
+
+  function bindSupportStaff(host) {
+    var st = VS.support;
+    var form = document.getElementById('staff-form');
+    if (!form) return;
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var payload = {
+        mobile: trimmed('staff-mobile'),
+        fullName: trimmed('staff-name'),
+        password: val('staff-password'),
+        role: val('staff-role'),
+      };
+      st.staffBusy = true; st.staffError = null; st.staffResult = null;
+      renderSupport(host);
+      api('/admin/accounts', { method: 'POST', body: payload }).then(function (res) {
+        st.staffBusy = false;
+        if (!res.ok) st.staffError = res; else st.staffResult = res.data;
+        renderSupport(host);
+      });
+    });
   }
 
   // ---- Daily totals ----

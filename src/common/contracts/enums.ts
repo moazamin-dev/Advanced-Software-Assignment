@@ -70,6 +70,10 @@ export enum InputFieldDataType {
 export const AuditAction = {
   accountRegistered: 'account.registered',
   accountVerified: 'account.verified',
+  accountVerificationRequested: 'account.verification_requested',
+  accountVerificationApproved: 'account.verification_approved',
+  accountVerificationDeclined: 'account.verification_declined',
+  accountProvisionedByAdmin: 'account.provisioned_by_admin',
   accountBlocked: 'account.blocked',
   accountUnblocked: 'account.unblocked',
   loginSucceeded: 'auth.login_succeeded',

@@ -2,6 +2,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { Money } from '../../../common/money/money';
 import { BillerAdapterFactory } from '../../../integrations/billers/biller-adapter.factory';
 import { BillerFacade } from '../../../biller-integration/facade/biller.facade';
+import { BillerAdapterNotFoundError } from '../../../biller-integration/contracts';
 import { BillerPaymentGateway } from '../orchestration/payment-orchestration';
 
 @Injectable()
@@ -19,7 +20,12 @@ export class AdapterBillerPaymentGateway implements BillerPaymentGateway {
     quoteId?: string;
   }) {
     if (this.billerFacade) {
-      return this.callLiveFacade(input);
+      try {
+        return await this.callLiveFacade(input);
+      } catch (err) {
+        // Catalog-added billers without an integration adapter use the demo fallback.
+        if (!(err instanceof BillerAdapterNotFoundError)) throw err;
+      }
     }
     return this.factory.getAdapter(input.billerCode).pay({
       paymentRef: input.paymentRef,

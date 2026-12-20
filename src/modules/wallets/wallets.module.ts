@@ -5,6 +5,7 @@ import { SystemClock } from '../../common/clock/clock';
 import {
   CLOCK_PORT,
   LIMITS_CONFIG_PORT,
+  RUNTIME_CONFIG_PORT,
   WALLETS_REPOSITORY,
 } from '../../common/contracts/tokens';
 import { AccountsModule } from '../accounts/accounts.module';
@@ -12,8 +13,8 @@ import { AuditModule } from '../audit/audit.module';
 import { IdempotencyModule } from '../idempotency/idempotency.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { SystemConfigModule } from '../system-config/system-config.module';
 import { WalletEntity } from './entities/wallet.entity';
-import { StaticLimitsConfigAdapter } from './limits/static-limits-config.adapter';
 import { TopUpLimitService } from './topup-limit.service';
 import { CardPanValidator, TopUpsService } from './topups.service';
 import { TypeOrmWalletsRepository } from './typeorm-wallets.repository';
@@ -28,6 +29,7 @@ import { WalletsService } from './wallets.service';
     AuditModule,
     IdempotencyModule,
     PaymentsModule,
+    SystemConfigModule,
   ],
   controllers: [WalletsController],
   providers: [
@@ -41,10 +43,10 @@ import { WalletsService } from './wallets.service';
       provide: WALLETS_REPOSITORY,
       useExisting: TypeOrmWalletsRepository,
     },
-    StaticLimitsConfigAdapter,
     {
+      // Admin-editable limits from system_configurations (FR-24 / NFR-10).
       provide: LIMITS_CONFIG_PORT,
-      useExisting: StaticLimitsConfigAdapter,
+      useExisting: RUNTIME_CONFIG_PORT,
     },
     {
       provide: CardPanValidator,

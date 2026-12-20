@@ -43,6 +43,7 @@ export enum ErrorCode {
   INVALID_CONFIG_VALUE = 'INVALID_CONFIG_VALUE',
   PAYMENT_REFERENCE_NOT_FOUND = 'PAYMENT_REFERENCE_NOT_FOUND',
   PAYMENT_REFERENCE_AMBIGUOUS = 'PAYMENT_REFERENCE_AMBIGUOUS',
+  SERVICE_UNAVAILABLE = 'SERVICE_UNAVAILABLE',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
 }
 
@@ -297,6 +298,12 @@ export class InvalidConfigValueError extends DomainError {
   }
 }
 
+export class VerificationRequestNotFoundError extends DomainError {
+  constructor(message = 'Verification request not found') {
+    super(ErrorCode.NOT_FOUND, message, HttpStatus.NOT_FOUND);
+  }
+}
+
 export class PaymentReferenceNotFoundError extends DomainError {
   constructor(message = 'Payment reference not found') {
     super(ErrorCode.PAYMENT_REFERENCE_NOT_FOUND, message, HttpStatus.NOT_FOUND);
@@ -394,6 +401,8 @@ function statusToErrorCode(status: number): ErrorCode {
       return ErrorCode.NOT_FOUND;
     case HttpStatus.CONFLICT:
       return ErrorCode.CONFLICT;
+    case HttpStatus.SERVICE_UNAVAILABLE:
+      return ErrorCode.SERVICE_UNAVAILABLE;
     default:
       return ErrorCode.INTERNAL_ERROR;
   }

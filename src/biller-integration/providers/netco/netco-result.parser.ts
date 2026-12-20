@@ -45,7 +45,7 @@ export function parseNetCoResultFile(
 
     const paylinkReference = (fields[0] ?? '').trim();
     const statusRaw = (fields[1] ?? '').trim();
-    const status = statusRaw.toUpperCase();
+    const status = normalizeResultStatus(statusRaw);
     const billerReference = (fields[2] ?? '').trim() || undefined;
     const amountRaw = (fields[3] ?? '').trim();
 
@@ -58,7 +58,7 @@ export function parseNetCoResultFile(
       continue;
     }
 
-    if (status !== 'PAID' && status !== 'REFUSED') {
+    if (!status) {
       malformed.push({
         lineNumber,
         raw,
@@ -155,3 +155,27 @@ function isResultHeader(row: readonly string[]): boolean {
     RESULT_HEADER.join(',')
   );
 }
+
+/**
+ * Generic result-file statuses. NetCo uses PAID/REFUSED; other billers often
+ * use SUCCESS/FAILED or CONFIRMED/DECLINED, which map to the same outcomes.
+ */
+function normalizeResultStatus(raw: string): 'PAID' | 'REFUSED' | null {
+  switch (raw.trim().toUpperCase()) {
+    case 'PAID':
+    case 'SUCCESS':
+    case 'CONFIRMED':
+    case 'COMPLETED':
+      return 'PAID';
+    case 'REFUSED':
+    case 'FAILED':
+    case 'DECLINED':
+    case 'REJECTED':
+      return 'REFUSED';
+    default:
+      return null;
+  }
+}
+
+/** Alias used by the generic batch importer (same canonical format). */
+export const parseBatchResultFile = parseNetCoResultFile;

@@ -1,4 +1,4 @@
-import { ArgumentsHost, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { AuditAction } from '@app/common/contracts/enums';
 import { ErrorCode, ValidationError } from '@app/common/errors/errors';
 import { HttpExceptionFilter } from '@app/common/errors/http-exception.filter';
@@ -49,6 +49,19 @@ describe('HttpExceptionFilter', () => {
       message: 'Validation failed',
       details: [{ field: 'body', message: 'mobile must be valid' }],
     });
+  });
+
+  it('labels 503 as SERVICE_UNAVAILABLE instead of INTERNAL_ERROR', () => {
+    const filter = new HttpExceptionFilter();
+    const { host, status, json } = createHost();
+
+    filter.catch(new ServiceUnavailableException('Biller unavailable: NETCO'), host);
+
+    expect(status).toHaveBeenCalledWith(503);
+    expect(json).toHaveBeenCalledWith(expect.objectContaining({
+      statusCode: 503,
+      code: ErrorCode.SERVICE_UNAVAILABLE,
+    }));
   });
 
   it('maps auth and unknown errors safely', () => {

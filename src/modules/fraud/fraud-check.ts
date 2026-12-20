@@ -55,7 +55,19 @@ export const DAILY_PAYMENT_LIMITS: Readonly<Record<VerificationLevel, string>> =
   VERIFIED: '30000.00',
 };
 
-export function dailyPaymentLimit(level: VerificationLevel): Money {
+/** Runtime-editable overrides (from system configuration); static values are the fallback. */
+export interface FraudLimits {
+  readonly singlePaymentMin?: Money;
+  readonly singlePaymentMax?: Money;
+  readonly dailyPayment?: Partial<Record<VerificationLevel, Money>>;
+}
+
+export function dailyPaymentLimit(
+  level: VerificationLevel,
+  overrides?: Partial<Record<VerificationLevel, Money>>,
+): Money {
+  const override = overrides?.[level];
+  if (override) return override.roundToCents();
   return Money.parse(DAILY_PAYMENT_LIMITS[level]).roundToCents();
 }
 
@@ -124,10 +136,17 @@ export class VelocityCheck implements FraudCheckHandler {
 
 export class SinglePaymentLimitCheck implements FraudCheckHandler {
   readonly name = 'SinglePaymentLimitCheck';
+  private readonly min: Money;
+  private readonly max: Money;
+
+  constructor(limits: { min?: Money; max?: Money } = {}) {
+    this.min = (limits.min ?? Money.parse(SINGLE_PAYMENT_MIN)).roundToCents();
+    this.max = (limits.max ?? Money.parse(SINGLE_PAYMENT_MAX)).roundToCents();
+  }
 
   handle(context: FraudContext): FraudDecision {
-    const min = Money.parse(SINGLE_PAYMENT_MIN).roundToCents();
-    const max = Money.parse(SINGLE_PAYMENT_MAX).roundToCents();
+    const min = this.min;
+    const max = this.max;
     const principal = context.principal.roundToCents();
 
     if (principal.cmp(min) < 0) {
@@ -146,8 +165,10 @@ export class SinglePaymentLimitCheck implements FraudCheckHandler {
 export class DailyLimitCheck implements FraudCheckHandler {
   readonly name = 'DailyLimitCheck';
 
+  constructor(private readonly overrides?: Partial<Record<VerificationLevel, Money>>) {}
+
   handle(context: FraudContext): FraudDecision {
-    const limit = dailyPaymentLimit(context.customer.verificationLevel);
+    const limit = dailyPaymentLimit(context.customer.verificationLevel, this.overrides);
     const consumed = context.dailyConsumedPrincipal.roundToCents();
     const remainingAllowance = Money.max(limit.subtract(consumed).roundToCents(), Money.zero());
 
@@ -158,12 +179,12 @@ export class DailyLimitCheck implements FraudCheckHandler {
   }
 }
 
-export function defaultFraudHandlers(): FraudCheckHandler[] {
+export function defaultFraudHandlers(limits: FraudLimits = {}): FraudCheckHandler[] {
   return [
     new AccountStatusCheck(),
     new VelocityCheck(),
-    new SinglePaymentLimitCheck(),
-    new DailyLimitCheck(),
+    new SinglePaymentLimitCheck({ min: limits.singlePaymentMin, max: limits.singlePaymentMax }),
+    new DailyLimitCheck(limits.dailyPayment),
   ];
 }
 

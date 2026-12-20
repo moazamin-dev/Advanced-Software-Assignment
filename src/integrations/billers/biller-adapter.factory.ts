@@ -1,8 +1,8 @@
 import { BillerAdapter } from './biller-adapter.interface';
 import {
-  BillerUnavailableError,
   createAquaCoStubAdapter,
   createElectroCoStubAdapter,
+  createGenericStubAdapter,
   createNetCoStubAdapter,
   createTopUpNetStubAdapter,
 } from './stub-biller.adapter';
@@ -22,9 +22,11 @@ export class BillerAdapterFactory {
 
   getAdapter(billerCode: string): BillerAdapter {
     const adapter = this.adapters.get(billerCode);
-    if (!adapter) {
-      throw new BillerUnavailableError(billerCode);
-    }
-    return adapter;
+    if (adapter) return adapter;
+    // Catalog-added billers without a dedicated integration get the demo
+    // fallback instead of a hard 503; a real deployment registers a real adapter.
+    const generic = createGenericStubAdapter(billerCode);
+    this.adapters.set(billerCode, generic);
+    return generic;
   }
 }

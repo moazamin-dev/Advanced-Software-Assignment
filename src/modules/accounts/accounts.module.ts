@@ -8,12 +8,14 @@ import {
 import { AuditModule } from '../audit/audit.module';
 import { AccountsController } from './accounts.controller';
 import { AccountsService } from './accounts.service';
+import { AdminVerificationController } from './admin-verification.controller';
 import { AccountEntity } from './entities/account.entity';
+import { VerificationRequestEntity } from './entities/verification-request.entity';
 import { TypeOrmAccountsRepository } from './typeorm-accounts.repository';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([AccountEntity]), AuditModule],
-  controllers: [AccountsController],
+  imports: [TypeOrmModule.forFeature([AccountEntity, VerificationRequestEntity]), AuditModule],
+  controllers: [AccountsController, AdminVerificationController],
   providers: [
     TypeOrmAccountsRepository,
     {

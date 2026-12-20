@@ -44,19 +44,26 @@ export class SystemConfigService implements RuntimeConfigPort, LimitsConfigPort 
     return { dailyPayment, dailyTopUp, singlePaymentMin: single.min, singlePaymentMax: single.max };
   }
 
+  /**
+   * Returns the runtime fee configuration in the shape consumed by the billing
+   * fee strategies (fixed `fee`, percentage `rate`/`minimumFee`, tiered
+   * `tier1Fee`/`tier2Fee`/`threshold`).
+   */
   async getFeeConfig(serviceKind: BillerServiceKind): Promise<Record<string, string>> {
     switch (serviceKind) {
       case BillerServiceKind.ELECTRICITY:
-        return { fixed: (await this.getMoney('fees.electricity.fixed')).toString() };
+        return { fee: (await this.getMoney('fees.electricity.fixed')).toString() };
       case BillerServiceKind.WATER:
-        return { fixed: (await this.getMoney('fees.water.fixed')).toString() };
-      case BillerServiceKind.MOBILE_TOPUP:
-        return { ratePercent: (await this.getRaw('fees.mobile_topup.rate_percent')), minFee: (await this.getMoney('fees.mobile_topup.min_fee')).toString() };
+        return { fee: (await this.getMoney('fees.water.fixed')).toString() };
+      case BillerServiceKind.MOBILE_TOPUP: {
+        const ratePercent = Number(await this.getRaw('fees.mobile_topup.rate_percent'));
+        return { rate: String(ratePercent / 100), minimumFee: (await this.getMoney('fees.mobile_topup.min_fee')).toString() };
+      }
       case BillerServiceKind.INTERNET:
         return {
-          tierThreshold: (await this.getMoney('fees.internet.tier_threshold')).toString(),
-          tierBelowOrEqualFee: (await this.getMoney('fees.internet.tier_below_or_equal_fee')).toString(),
-          tierAboveFee: (await this.getMoney('fees.internet.tier_above_fee')).toString(),
+          tier1Fee: (await this.getMoney('fees.internet.tier_below_or_equal_fee')).toString(),
+          tier2Fee: (await this.getMoney('fees.internet.tier_above_fee')).toString(),
+          threshold: (await this.getMoney('fees.internet.tier_threshold')).toString(),
         };
     }
   }

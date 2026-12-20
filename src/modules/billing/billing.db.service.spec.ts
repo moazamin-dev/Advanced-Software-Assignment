@@ -1,4 +1,6 @@
 import { Repository } from 'typeorm';
+import { BillerServiceKind } from '../../common/contracts/enums';
+import { BillerAdapterNotFoundError } from '../../biller-integration/contracts';
 import { BillerAdapterFactory } from '../../integrations/billers/biller-adapter.factory';
 import { BillingService, BillerNotAvailableError, QuoteExpiredError } from './billing.service';
 import { BillerEntity } from './entities/biller.entity';
@@ -85,6 +87,111 @@ describe('BillingService (DB-backed, FR-7/FR-8/FR-16)', () => {
     expect(result.quote.quoteId).toBe('42');
     expect(result.quote.totalAmount).toBe('202.00');
     expect(result.quote.expiresAt.toISOString()).toBe('2026-12-08T10:00:00.000Z');
+  });
+
+  it('falls back to runtime fee values when the biller row has no fee config (FR-24)', async () => {
+    billerRepo.findOne.mockResolvedValue(makeBiller({ feeConfigJson: null }));
+    const runtimeConfig = {
+      getFeeConfig: jest.fn(async () => ({ tier1Fee: '3.00', tier2Fee: '5.00', threshold: '200.00' })),
+    };
+    const runtimeService = new BillingService(
+      billerRepo as never,
+      promoRepo as never,
+      quoteRepo as never,
+      new BillerAdapterFactory(),
+      undefined,
+      runtimeConfig as never,
+    );
+
+    const result = await runtimeService.inquire({
+      billerCode: 'NETCO',
+      subscriberIdentifier: 'cust2000',
+      requestedAmount: '200.00',
+      customerId: '99',
+    });
+
+    expect(runtimeConfig.getFeeConfig).toHaveBeenCalledWith(BillerServiceKind.INTERNET);
+    expect(result.quote.quotedFee).toBe('3.00');
+    expect(result.quote.totalAmount).toBe('203.00');
+  });
+
+  it('keeps the biller fee row authoritative when it is usable', async () => {
+    const runtimeConfig = {
+      getFeeConfig: jest.fn(async () => ({ tier1Fee: '3.00', tier2Fee: '5.00', threshold: '200.00' })),
+    };
+    const runtimeService = new BillingService(
+      billerRepo as never,
+      promoRepo as never,
+      quoteRepo as never,
+      new BillerAdapterFactory(),
+      undefined,
+      runtimeConfig as never,
+    );
+
+    const result = await runtimeService.inquire({
+      billerCode: 'NETCO',
+      subscriberIdentifier: 'cust2000',
+      requestedAmount: '200.00',
+      customerId: '99',
+    });
+
+    expect(runtimeConfig.getFeeConfig).not.toHaveBeenCalled();
+    expect(result.quote.quotedFee).toBe('2.00');
+  });
+
+  it('falls back to the demo adapter when a catalog biller has no live integration', async () => {
+    billerRepo.findOne.mockResolvedValue(makeBiller({
+      code: 'GASCO',
+      name: 'GasCo',
+      billerType: 'LIVE' as BillerEntity['billerType'],
+      feeStrategyType: 'FIXED' as BillerEntity['feeStrategyType'],
+      feeConfigJson: JSON.stringify({ fee: '2.00' }),
+      inputFields: [{
+        id: '10', billerId: '1', fieldName: 'subscriberIdentifier', label: 'Subscriber',
+        dataType: 'string', isRequired: true, validationRegex: null, displayOrder: 1,
+      } as BillerEntity['inputFields'][number]],
+    }));
+    const facade = { inquire: jest.fn().mockRejectedValue(new BillerAdapterNotFoundError('GASCO')) };
+    const fallbackService = new BillingService(
+      billerRepo as never,
+      promoRepo as never,
+      quoteRepo as never,
+      new BillerAdapterFactory(),
+      facade as never,
+    );
+
+    const result = await fallbackService.inquire({
+      billerCode: 'GASCO',
+      subscriberIdentifier: '01000000000',
+      requestedAmount: '150.00',
+      customerId: '99',
+    });
+
+    expect(facade.inquire).toHaveBeenCalledTimes(1);
+    expect(result.quote.billAmount).toBe('150.00');
+    expect(result.quote.quotedFee).toBe('2.00');
+    expect(result.quote.totalAmount).toBe('152.00');
+  });
+
+  it('quotes a batch biller without calling the live facade', async () => {
+    const facade = { inquire: jest.fn().mockRejectedValue(new Error('NetCo has no live inquiry')) };
+    const batchService = new BillingService(
+      billerRepo as never,
+      promoRepo as never,
+      quoteRepo as never,
+      new BillerAdapterFactory(),
+      facade as never,
+    );
+
+    const result = await batchService.inquire({
+      billerCode: 'NETCO',
+      subscriberIdentifier: 'cust2000',
+      requestedAmount: '200.00',
+      customerId: '99',
+    });
+
+    expect(facade.inquire).not.toHaveBeenCalled();
+    expect(result.quote.totalAmount).toBe('202.00');
   });
 
   it('applies a promotion from DB in the Cairo window (FR-16)', async () => {

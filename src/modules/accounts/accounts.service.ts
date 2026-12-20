@@ -1,5 +1,6 @@
-﻿import { Inject, Injectable } from '@nestjs/common';
-import type { EntityManager } from 'typeorm';
+﻿import { Inject, Injectable, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import type { EntityManager, Repository } from 'typeorm';
 import {
   AccountStatus,
   ActorType,
@@ -23,13 +24,16 @@ import type { AccountView, AuthenticatedActor, Id } from '../../common/contracts
 import {
   AccountBlockedError,
   AccountNotFoundError,
+  ConflictError,
   DuplicateMobileError,
   InvalidVerificationTransitionError,
   ValidationError,
   VelocityBlockedError,
+  VerificationRequestNotFoundError,
 } from '../../common/errors/errors';
 import { isEgyptianMobile, normalizeEgyptianMobile } from '../../common/validation/validators';
-import { AccountResponse } from './dto/accounts.dto';
+import { AccountResponse, VerificationRequestResponse } from './dto/accounts.dto';
+import { VerificationRequestEntity } from './entities/verification-request.entity';
 
 export interface NewAccountInput {
   mobile: string;
@@ -46,6 +50,9 @@ export class AccountsService implements AccountQueryPort, AccountStatusPort {
     private readonly audit: AuditWriter,
     @Inject(TRANSACTION_RUNNER)
     private readonly tx: TransactionRunner,
+    @Optional()
+    @InjectRepository(VerificationRequestEntity)
+    private readonly verificationRequests?: Repository<VerificationRequestEntity>,
   ) {}
 
   async createAccount(input: NewAccountInput, manager?: EntityManager): Promise<AccountView> {
@@ -117,40 +124,182 @@ export class AccountsService implements AccountQueryPort, AccountStatusPort {
     accountId: Id,
     reason: string,
   ): Promise<AccountView> {
+    return this.tx.run((manager) =>
+      this.upgradeToVerifiedInTx(actor, accountId, reason, manager),
+    );
+  }
+
+  /** Shared by direct admin upgrades and approved verification requests (same transaction). */
+  async upgradeToVerifiedInTx(
+    actor: AuthenticatedActor,
+    accountId: Id,
+    reason: string,
+    manager: EntityManager,
+  ): Promise<AccountView> {
+    const account = await this.accounts.findById(accountId, manager);
+    if (!account) {
+      throw new AccountNotFoundError();
+    }
+
+    if (account.status !== AccountStatus.ACTIVE) {
+      throw new InvalidVerificationTransitionError();
+    }
+
+    if (account.verificationLevel === VerificationLevel.VERIFIED) {
+      return account;
+    }
+
+    const updated = await this.accounts.updateVerification(
+      accountId,
+      VerificationLevel.VERIFIED,
+      manager,
+    );
+
+    await this.audit.write(
+      {
+        actor: { id: actor.accountId, type: roleToActorType(actor.role) },
+        action: AuditAction.accountVerified,
+        targetTable: 'accounts',
+        targetId: updated.id,
+        reason,
+        before: AccountsService.toResponse(account),
+        after: AccountsService.toResponse(updated),
+      },
+      manager,
+    );
+
+    return updated;
+  }
+
+  async requestVerification(
+    actor: AuthenticatedActor,
+    note?: string,
+  ): Promise<VerificationRequestResponse> {
     return this.tx.run(async (manager) => {
-      const account = await this.accounts.findById(accountId, manager);
-      if (!account) {
-        throw new AccountNotFoundError();
-      }
-
-      if (account.status !== AccountStatus.ACTIVE) {
-        throw new InvalidVerificationTransitionError();
-      }
-
+      const account = await this.accounts.findById(actor.accountId, manager);
+      if (!account) throw new AccountNotFoundError();
       if (account.verificationLevel === VerificationLevel.VERIFIED) {
-        return account;
+        return emptyVerificationResponse(account.id, 'ALREADY_VERIFIED');
       }
 
-      const updated = await this.accounts.updateVerification(
-        accountId,
-        VerificationLevel.VERIFIED,
+      const repo = manager.getRepository(VerificationRequestEntity);
+      const pending = await repo.findOne({
+        where: { accountId: account.id, status: 'PENDING' },
+        order: { requestedAt: 'DESC' },
+      });
+      if (pending) return toVerificationResponse(pending);
+
+      let saved: VerificationRequestEntity;
+      try {
+        saved = await repo.save(
+          repo.create({
+            accountId: account.id,
+            status: 'PENDING',
+            note: note?.trim() || null,
+            requestedAt: new Date(),
+            decidedBy: null,
+            decidedAt: null,
+            decisionReason: null,
+          }),
+        );
+      } catch (error) {
+        // The partial unique index allows one PENDING request; a concurrent
+        // request loses the race, so return the winner instead of failing.
+        const winner = await repo.findOne({
+          where: { accountId: account.id, status: 'PENDING' },
+        });
+        if (winner) return toVerificationResponse(winner);
+        throw error;
+      }
+      await this.audit.write(
+        {
+          actor: { id: actor.accountId, type: roleToActorType(actor.role) },
+          action: AuditAction.accountVerificationRequested,
+          targetTable: 'verification_requests',
+          targetId: String(saved.id),
+          reason: 'customer requested verified upgrade',
+          after: toVerificationResponse(saved),
+        },
         manager,
       );
+      return toVerificationResponse(saved);
+    });
+  }
+
+  async getMyVerificationRequest(
+    actor: AuthenticatedActor,
+  ): Promise<VerificationRequestResponse> {
+    if (!this.verificationRequests) {
+      return emptyVerificationResponse(actor.accountId, 'NONE');
+    }
+    const latest = await this.verificationRequests.findOne({
+      where: { accountId: actor.accountId },
+      order: { requestedAt: 'DESC' },
+    });
+    if (latest) return toVerificationResponse(latest);
+    const account = await this.accounts.findById(actor.accountId);
+    if (account?.verificationLevel === VerificationLevel.VERIFIED) {
+      return emptyVerificationResponse(actor.accountId, 'ALREADY_VERIFIED');
+    }
+    return emptyVerificationResponse(actor.accountId, 'NONE');
+  }
+
+  async listVerificationRequests(status?: 'PENDING' | 'APPROVED' | 'DECLINED'): Promise<VerificationRequestResponse[]> {
+    if (!this.verificationRequests) return [];
+    const rows = await this.verificationRequests.find({
+      where: status ? { status } : {},
+      order: { requestedAt: 'DESC' },
+      take: 100,
+    });
+    return rows.map(toVerificationResponse);
+  }
+
+  async decideVerificationRequest(
+    actor: AuthenticatedActor,
+    requestId: Id,
+    decision: 'APPROVE' | 'DECLINE',
+    reason: string,
+  ): Promise<VerificationRequestResponse> {
+    return this.tx.run(async (manager) => {
+      const repo = manager.getRepository(VerificationRequestEntity);
+      const request = await repo.findOne({
+        where: { id: requestId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!request) throw new VerificationRequestNotFoundError();
+      if (request.status !== 'PENDING') {
+        throw new ConflictError('Verification request is already decided');
+      }
+      const account = await this.accounts.findById(request.accountId, manager);
+      if (!account) throw new AccountNotFoundError();
+
+      if (decision === 'APPROVE') {
+        await this.upgradeToVerifiedInTx(actor, account.id, reason, manager);
+        request.status = 'APPROVED';
+      } else {
+        request.status = 'DECLINED';
+      }
+      request.decidedBy = actor.accountId;
+      request.decidedAt = new Date();
+      request.decisionReason = reason;
+      const saved = await repo.save(request);
 
       await this.audit.write(
         {
           actor: { id: actor.accountId, type: roleToActorType(actor.role) },
-          action: AuditAction.accountVerified,
-          targetTable: 'accounts',
-          targetId: updated.id,
+          action:
+            decision === 'APPROVE'
+              ? AuditAction.accountVerificationApproved
+              : AuditAction.accountVerificationDeclined,
+          targetTable: 'verification_requests',
+          targetId: String(saved.id),
           reason,
-          before: AccountsService.toResponse(account),
-          after: AccountsService.toResponse(updated),
+          before: { status: 'PENDING' },
+          after: toVerificationResponse(saved),
         },
         manager,
       );
-
-      return updated;
+      return toVerificationResponse(saved);
     });
   }
 
@@ -284,6 +433,35 @@ export class AccountsService implements AccountQueryPort, AccountStatusPort {
       createdAt: account.createdAt,
     };
   }
+}
+
+function toVerificationResponse(entity: VerificationRequestEntity): VerificationRequestResponse {
+  return {
+    id: String(entity.id),
+    accountId: String(entity.accountId),
+    status: entity.status,
+    note: entity.note,
+    requestedAt: entity.requestedAt,
+    decidedBy: entity.decidedBy,
+    decidedAt: entity.decidedAt,
+    decisionReason: entity.decisionReason,
+  };
+}
+
+function emptyVerificationResponse(
+  accountId: Id,
+  status: VerificationRequestResponse['status'],
+): VerificationRequestResponse {
+  return {
+    id: null,
+    accountId: String(accountId),
+    status,
+    note: null,
+    requestedAt: null,
+    decidedBy: null,
+    decidedAt: null,
+    decisionReason: null,
+  };
 }
 
 export function roleToActorType(role: Role): ActorType {

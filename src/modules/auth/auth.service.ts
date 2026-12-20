@@ -15,6 +15,7 @@ import {
   ConflictError,
   DuplicateMobileError,
   InvalidCredentialsError,
+  ValidationError,
 } from '../../common/errors/errors';
 import { normalizeEgyptianMobile } from '../../common/validation/validators';
 import { AccountsService, roleToActorType } from '../accounts/accounts.service';
@@ -94,6 +95,57 @@ export class AuthService {
     });
 
     return { account, tokens };
+  }
+
+  /**
+   * Admin provisioning for operational accounts (agent by default). Creates the
+   * account, its login credential and wallet, but issues no tokens.
+   */
+  async createStaffAccount(
+    actor: AuthenticatedActor,
+    input: { mobile: string; password: string; fullName: string; role?: Role },
+  ): Promise<AccountView> {
+    const role = input.role ?? Role.AGENT;
+    const allowedRoles: Role[] = [Role.AGENT, Role.SUPPORT, Role.FINANCE_ANALYST, Role.AUDITOR];
+    if (!allowedRoles.includes(role)) {
+      throw new ValidationError('Only AGENT, SUPPORT, FINANCE_ANALYST or AUDITOR accounts can be created here');
+    }
+
+    const normalized = normalizeEgyptianMobile(input.mobile);
+    const existing = await this.accounts.findByMobile(normalized);
+    if (existing) throw new DuplicateMobileError();
+
+    const passwordHash = await this.hasher.hash(input.password);
+    const now = this.clock.now();
+
+    return this.tx.run(async (manager) => {
+      const created = await this.accounts.createAccount(
+        { mobile: normalized, fullName: input.fullName, role },
+        manager,
+      );
+      await this.authRepo.insertCredential(
+        {
+          accountId: created.id,
+          passwordHash,
+          hashAlgorithm: 'scrypt',
+          passwordUpdatedAt: now,
+        },
+        manager,
+      );
+      await this.wallets.ensureWallet(created.id, manager);
+      await this.audit.write(
+        {
+          actor: { id: actor.accountId, type: roleToActorType(actor.role) },
+          action: AuditAction.accountProvisionedByAdmin,
+          targetTable: 'accounts',
+          targetId: created.id,
+          reason: `admin created ${role} account`,
+          after: AccountsService.toResponse(created),
+        },
+        manager,
+      );
+      return created;
+    });
   }
 
   async login(input: LoginInput): Promise<AuthResult> {

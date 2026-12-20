@@ -19,6 +19,7 @@ import { AccountsService } from '../accounts/accounts.service';
 import { AuditModule } from '../audit/audit.module';
 import { WalletsModule } from '../wallets/wallets.module';
 import { WalletsService } from '../wallets/wallets.service';
+import { AdminAccountsController } from './admin-accounts.controller';
 import { AuthController } from './auth.controller';
 import { JwtAuthGuard, RolesGuard } from './auth.guards';
 import { AuthService } from './auth.service';
@@ -36,7 +37,7 @@ import { TypeOrmAuthRepository } from './typeorm-auth.repository';
     WalletsModule,
     AuditModule,
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, AdminAccountsController],
   providers: [
     SystemClock,
     {

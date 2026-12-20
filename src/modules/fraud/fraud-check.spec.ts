@@ -9,6 +9,7 @@ import {
   VelocityCheck,
   VELOCITY_BLOCK_MS,
   dailyPaymentLimit,
+  defaultFraudHandlers,
 } from './fraud-check';
 
 describe('Fraud chain (FR-9 / FR-18 / FR-19)', () => {
@@ -147,6 +148,23 @@ describe('Fraud chain (FR-9 / FR-18 / FR-19)', () => {
       reason: 'daily limit exceeded',
       remainingAllowance: Money.parse('50.00'),
     });
+  });
+
+  it('honours runtime limit overrides from system configuration (FR-24)', () => {
+    const handlers = defaultFraudHandlers({
+      singlePaymentMax: Money.parse('500.00'),
+      dailyPayment: { BASIC: Money.parse('100.00') },
+    });
+    const single = handlers.find((h) => h.name === 'SinglePaymentLimitCheck')!;
+    const daily = handlers.find((h) => h.name === 'DailyLimitCheck')!;
+
+    expect(single.handle(context({ principal: Money.parse('600.00') }))).toMatchObject({
+      decision: 'REJECTED',
+      code: 'SINGLE_PAYMENT_MAX',
+    });
+    expect(
+      daily.handle(context({ principal: Money.parse('10.00'), dailyConsumedPrincipal: Money.parse('95.00') })),
+    ).toMatchObject({ decision: 'REJECTED', code: 'DAILY_LIMIT', limit: Money.parse('100.00') });
   });
 
   it('uses Basic 5,000 and Verified 30,000 principal limits', () => {

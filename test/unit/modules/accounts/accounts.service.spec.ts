@@ -96,6 +96,51 @@ describe('AccountsService', () => {
     );
   });
 
+  it('creates one pending verification request and is idempotent while pending', async () => {
+    const created = await service.createAccount({ mobile: '01012345678', fullName: 'Sara' });
+    const customer = anAuthActor({ accountId: created.id, role: Role.CUSTOMER });
+    const { svc } = withVerificationRepo(accountsRepo, auditRepo);
+
+    const first = await svc.requestVerification(customer, 'National ID ready');
+    const second = await svc.requestVerification(customer, 'duplicate');
+
+    expect(first.status).toBe('PENDING');
+    expect(second.id).toBe(first.id);
+    expect(auditRepo.rows.filter((r) => r.action === AuditAction.accountVerificationRequested)).toHaveLength(1);
+  });
+
+  it('approves a pending request and upgrades the account in the same decision', async () => {
+    const created = await service.createAccount({ mobile: '01012345678', fullName: 'Sara' });
+    const customer = anAuthActor({ accountId: created.id, role: Role.CUSTOMER });
+    const admin = anAuthActor({ accountId: '99', role: Role.ADMIN });
+    const { svc } = withVerificationRepo(accountsRepo, auditRepo);
+    const request = await svc.requestVerification(customer);
+
+    const decided = await svc.decideVerificationRequest(admin, String(request.id), 'APPROVE', 'KYC reviewed');
+
+    expect(decided.status).toBe('APPROVED');
+    expect((await accountsRepo.findById(created.id))?.verificationLevel).toBe(VerificationLevel.VERIFIED);
+    expect(auditRepo.rows.map((r) => r.action)).toEqual(expect.arrayContaining([
+      AuditAction.accountVerificationRequested,
+      AuditAction.accountVerified,
+      AuditAction.accountVerificationApproved,
+    ]));
+  });
+
+  it('declines a pending request without changing the verification level', async () => {
+    const created = await service.createAccount({ mobile: '01012345678', fullName: 'Sara' });
+    const customer = anAuthActor({ accountId: created.id, role: Role.CUSTOMER });
+    const admin = anAuthActor({ accountId: '99', role: Role.ADMIN });
+    const { svc } = withVerificationRepo(accountsRepo, auditRepo);
+    const request = await svc.requestVerification(customer);
+
+    const decided = await svc.decideVerificationRequest(admin, String(request.id), 'DECLINE', 'Documents missing');
+
+    expect(decided.status).toBe('DECLINED');
+    expect((await accountsRepo.findById(created.id))?.verificationLevel).toBe(VerificationLevel.BASIC);
+    expect(auditRepo.rows.map((r) => r.action)).toContain(AuditAction.accountVerificationDeclined);
+  });
+
   it('handles lookup and status ports accurately', async () => {
     await expectDomainError(
       () => service.assertCanMoveMoney('999'),
@@ -107,4 +152,44 @@ describe('AccountsService', () => {
     expect((await service.findById(created.id))?.id).toBe(created.id);
     expect((await service.assertCanMoveMoney(created.id)).status).toBe(AccountStatus.ACTIVE);
   });
+
+  function withVerificationRepo(
+    accounts: InMemoryAccountsRepository,
+    audits: InMemoryAuditRepository,
+  ) {
+    let seq = 1;
+    const rows: Array<Record<string, unknown>> = [];
+    const repo = {
+      rows,
+      findOne: async (opts: { where?: Record<string, unknown>; order?: Record<string, 'ASC' | 'DESC'> }) => {
+        const where = opts.where ?? {};
+        let found = rows.filter((r) => Object.keys(where).every((k) => String(r[k]) === String(where[k])));
+        if (opts.order) {
+          const key = Object.keys(opts.order)[0];
+          const dir = opts.order[key] === 'DESC' ? -1 : 1;
+          found = found.slice().sort((a, b) => (new Date(a[key] as string).getTime() - new Date(b[key] as string).getTime()) * dir);
+        }
+        return found[0] ?? null;
+      },
+      find: async (opts: { where?: Record<string, unknown> }) => {
+        const where = opts.where ?? {};
+        return rows.filter((r) => Object.keys(where).every((k) => String(r[k]) === String(where[k])));
+      },
+      create: (data: Record<string, unknown>) => ({ ...data }),
+      save: async (entity: Record<string, unknown>) => {
+        if (!entity.id) {
+          entity.id = String(seq++);
+          rows.push(entity);
+        }
+        return entity;
+      },
+    };
+    const manager = { getRepository: () => repo };
+    const tx = { run: async (work: (m: unknown) => Promise<unknown>) => work(manager) };
+    const audit = new AuditWriterAdapter(new AuditService(audits, tx as never));
+    return {
+      svc: new AccountsService(accounts, audit, tx as never, repo as never),
+      repo,
+    };
+  }
 });

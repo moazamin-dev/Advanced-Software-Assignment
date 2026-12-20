@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { Role } from '../../../common/contracts/enums';
 import { IsEgyptianMobile } from '../../../common/validation/validators';
 import { AccountResponseDto } from '../../accounts/dto/accounts.dto';
 
@@ -21,6 +22,31 @@ export class RegisterDto {
   @IsString()
   @Length(2, 120)
   fullName!: string;
+}
+
+export class CreateStaffAccountDto {
+  @ApiProperty({ example: '+201001234567', description: 'Egyptian mobile number.' })
+  @IsEgyptianMobile()
+  mobile!: string;
+
+  @ApiProperty({ example: 'Password123', minLength: 8, maxLength: 72, description: 'Password with at least one letter and one digit.' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(72)
+  @Matches(/^(?=.*[A-Za-z])(?=.*\d).+$/, {
+    message: 'password must contain at least one letter and one digit',
+  })
+  password!: string;
+
+  @ApiProperty({ example: 'Agent Name', minLength: 2, maxLength: 120 })
+  @IsString()
+  @Length(2, 120)
+  fullName!: string;
+
+  @ApiPropertyOptional({ enum: Role, enumName: 'Role', default: Role.AGENT, description: 'AGENT (default), SUPPORT, FINANCE_ANALYST or AUDITOR.' })
+  @IsOptional()
+  @IsEnum(Role)
+  role?: Role;
 }
 
 export class LoginDto {

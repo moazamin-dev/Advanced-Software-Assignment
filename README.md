@@ -94,10 +94,14 @@ What it covers:
   history. Balances refresh automatically after each payment, when a decision
   is made in the Company Portal, and every time the screen is opened.
 - **Bill Inquiry** — active billers from the live catalog with dynamic input
-  fields and a quote breakdown (bill amount, fee, total). `TOPUPNET` with a
-  `01…` mobile and `50.00` is the reliable demo path; `NETCO` returns `503`
-  while `NETCO_BATCH_ENABLED=false`, and the seeded `ELECTROCO`/`AQUACO` fee
-  config must be fixed via `PATCH /admin/billers/:id` before their quotes work.
+  fields and a quote breakdown (bill amount, fee, total). Customers do not type
+  a subscriber id: the signed-in account mobile is used automatically. Agents
+  still enter the subscriber details (plus an optional customer account id).
+  `TOPUPNET` with a `01…` mobile and `50.00` is the reliable demo path. The
+  seeded `ELECTROCO`/`AQUACO` fee config must be fixed via
+  `PATCH /admin/billers/:id` before their quotes work. Billers added through
+  the admin catalog without a dedicated integration use a generic demo adapter
+  (the requested amount, or 200.00, becomes the bill amount).
 - **Pay Bill** — `POST /payments` with an auto-generated, editable
   `Idempotency-Key`; handles `200` (COMPLETED / REFUNDED), `202` (UNKNOWN /
   FUNDS_HELD), `422` (REJECTED + reason) and `409` conflicts distinctly, with
@@ -107,8 +111,16 @@ What it covers:
   (SUPPORT role only); other roles see their last `POST /payments` response,
   as the API has no customer-facing payment lookup.
 - **Support & Admin** — role-gated: payment lookup and account block/unblock
-  (SUPPORT), settlement CSV import (ADMIN / FINANCE_ANALYST), audit log search
-  (ADMIN / AUDITOR), daily totals (ADMIN).
+  (SUPPORT), settlement CSV import (ADMIN / FINANCE_ANALYST), Batch payments
+  (choose the company/biller, upload the daily batch and import its result file,
+  ADMIN / FINANCE_ANALYST), audit log search (ADMIN / AUDITOR), daily totals,
+  biller/service catalog management (with fee fields that follow the selected
+  fee strategy), runtime fee/limit configuration and Basic → Verified request
+  review or direct verification (ADMIN). NetCo payments are accepted or refused
+  through the batch tab (`POST /reconciliation/batches/:billerCode` then
+  `.../results`), not the TopUpNet callback.
+- **Account & Session** — a CUSTOMER can request a Verified upgrade and see its
+  status; an admin approves or declines it (or verifies the account directly).
 - **Company Portal (demo)** — a **separate page** at
   `http://localhost:5173/company.html` (also `/company`; linked from the sidebar,
   the Account screen and the Pay Bill result) that simulates a company's own

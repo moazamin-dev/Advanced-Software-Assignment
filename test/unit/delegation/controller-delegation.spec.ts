@@ -114,8 +114,14 @@ describe('Controller delegation paths (coverage)', () => {
     expect(res.status).toHaveBeenCalledWith(200);
 
     const reconciliationService = { importSettlementFile: jest.fn().mockResolvedValue({ status: 'PROCESSED' }) };
-    const reconciliation = new ReconciliationController(reconciliationService as any);
+    const netcoService = {
+      uploadBatch: jest.fn().mockResolvedValue({ paymentCount: 0 }),
+      importResults: jest.fn().mockResolvedValue({ paid: 0 }),
+    };
+    const reconciliation = new ReconciliationController(reconciliationService as any, netcoService as any);
     await expect(reconciliation.importSettlement('ELECTROCO', { raw: 'a,b\n' } as any)).resolves.toEqual({ status: 'PROCESSED' });
+    await expect(reconciliation.uploadNetCoBatch({} as any)).resolves.toEqual({ paymentCount: 0 });
+    await expect(reconciliation.importNetCoResults({ raw: 'x' } as any)).resolves.toEqual({ paid: 0 });
 
     const paymentSupport = { getByReference: jest.fn().mockResolvedValue({ payment: {} }) };
     const accountSupport = { block: jest.fn().mockResolvedValue({ status: 'BLOCKED' }), unblock: jest.fn().mockResolvedValue({ status: 'ACTIVE' }) };

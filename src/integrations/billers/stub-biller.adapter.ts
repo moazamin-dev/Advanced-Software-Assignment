@@ -114,6 +114,27 @@ export function createTopUpNetStubAdapter(): BillerAdapter {
   });
 }
 
+/**
+ * Demo fallback for a catalog biller that has no dedicated integration adapter
+ * yet. It uses the requested amount (or 200.00) as the bill amount so an admin
+ * can add a company through the catalog and exercise the flow immediately.
+ * A real deployment replaces this with that biller's integration.
+ */
+export function createGenericStubAdapter(billerCode: string): BillerAdapter {
+  return new StubBillerAdapter(billerCode, (req) => {
+    if (!req.subscriberIdentifier) throw new InvalidSubscriberError();
+    const amount = req.requestedAmount
+      ? Money.parse(req.requestedAmount).roundToCents()
+      : Money.parse('200.00');
+    return {
+      subscriberIdentifier: req.subscriberIdentifier,
+      billAmount: amount,
+      currency: 'EGP',
+      billerReference: `${billerCode}-${req.subscriberIdentifier}`,
+    };
+  });
+}
+
 export function createNetCoStubAdapter(): BillerAdapter {
   // Real: NetCo daily CSV batch. Inquiry/quote only; payment stays FundsHeld until CSV upload.
   const rejectLiveOperation = (operation: string): never => {

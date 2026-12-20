@@ -2,6 +2,7 @@
 import { DataSourceOptions } from 'typeorm';
 import { AppConfig } from '../config/configuration';
 import { AccountEntity } from '../modules/accounts/entities/account.entity';
+import { VerificationRequestEntity } from '../modules/accounts/entities/verification-request.entity';
 import { AuditLogEntity } from '../modules/audit/entities/audit-log.entity';
 import { AuthCredentialEntity } from '../modules/auth/entities/auth-credential.entity';
 import { RefreshTokenEntity } from '../modules/auth/entities/refresh-token.entity';
@@ -24,6 +25,7 @@ import { NotificationEntity } from '../modules/notifications/entities/notificati
 
 export const DATABASE_ENTITIES = [
   AccountEntity,
+  VerificationRequestEntity,
   WalletEntity,
   LedgerEntryEntity,
   AuditLogEntity,

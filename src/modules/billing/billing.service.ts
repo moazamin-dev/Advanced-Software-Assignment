@@ -1,11 +1,15 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { Money } from '../../common/money/money';
+import { BillerServiceKind, BillerType } from '../../common/contracts/enums';
+import type { RuntimeConfigPort } from '../../common/contracts/ports';
+import { RUNTIME_CONFIG_PORT } from '../../common/contracts/tokens';
 import { BillerAdapterFactory } from '../../integrations/billers/biller-adapter.factory';
 import { InvalidSubscriberError, BillerUnavailableError } from '../../integrations/billers/stub-biller.adapter';
 import { BillerFacade } from '../../biller-integration/facade/biller.facade';
+import { BillerAdapterNotFoundError } from '../../biller-integration/contracts';
 import { BillerEntity } from './entities/biller.entity';
 import { PromotionEntity } from './entities/promotion.entity';
 import { BillQuoteEntity } from './entities/bill-quote.entity';
@@ -88,6 +92,9 @@ export class BillingService {
     @Optional() @InjectRepository(BillQuoteEntity) private readonly quoteRepo?: Repository<BillQuoteEntity>,
     @Optional() private adapterFactory?: BillerAdapterFactory,
     @Optional() private readonly billerFacade?: BillerFacade,
+    @Optional()
+    @Inject(RUNTIME_CONFIG_PORT)
+    private readonly runtimeConfig?: RuntimeConfigPort,
   ) {
     this.memoryMode = false;
     this.memBillers = DEFAULT_BILLERS;
@@ -180,15 +187,13 @@ export class BillingService {
       ...(request.requestedAmount ? { requestedAmount: request.requestedAmount } : {}),
     });
 
-    const inquiry = await this.callAdapter(biller.code, request);
+    const inquiry = await this.callAdapter(biller.code, request, biller.billerType);
     const principal = inquiry.billAmount.roundToCents();
     assertAmountWithinSinglePaymentLimits(principal);
 
     const now = request.now ?? new Date();
-    const feeStrategy = buildFeeStrategy(
-      this.normalizeFeeStrategy(biller.feeStrategyType),
-      this.parseFeeConfig(biller.feeConfigJson) as unknown as FeeConfig,
-    );
+    const effectiveFee = await this.effectiveFeeConfig(biller, request.serviceCode);
+    const feeStrategy = buildFeeStrategy(effectiveFee.type, effectiveFee.config);
     const rawFee = feeStrategy.calculate(principal);
     const promoEntity = await this.promoRepo!.findOne({
       where: { billerId: biller.id, isActive: true },
@@ -235,10 +240,23 @@ export class BillingService {
     };
   }
 
-  private async callAdapter(billerCode: string, request: InquiryRequest) {
-    if (!this.memoryMode && this.billerFacade) {
-      return this.callLiveAdapter(billerCode, request);
+  private async callAdapter(billerCode: string, request: InquiryRequest, billerType?: BillerType) {
+    // Batch billers (NetCo) have no live inquiry endpoint: the batch adapter either is not
+    // registered or rejects live inquiry, so they use the deterministic local adapter instead
+    // of the live BillerFacade. Payments still go through the batch flow.
+    if (!this.memoryMode && this.billerFacade && billerType !== BillerType.BATCH) {
+      try {
+        return await this.callLiveAdapter(billerCode, request);
+      } catch (err) {
+        // A catalog-added biller may not have an integration adapter yet:
+        // fall back to the deterministic demo adapter instead of a 503.
+        if (!(err instanceof BillerAdapterNotFoundError)) throw err;
+      }
     }
+    return this.inquireViaFactory(billerCode, request);
+  }
+
+  private async inquireViaFactory(billerCode: string, request: InquiryRequest) {
     try {
       return await this.adapterFactory!.getAdapter(billerCode).inquire({
         billerCode,
@@ -276,7 +294,7 @@ export class BillingService {
         billerReference: quote.quoteId,
       };
     } catch (err) {
-      if (err instanceof BillerNotAvailableError) throw err;
+      if (err instanceof BillerAdapterNotFoundError || err instanceof BillerNotAvailableError) throw err;
       if (err instanceof Error) {
         throw new BillerUnavailableError(billerCode);
       }
@@ -313,8 +331,9 @@ export class BillingService {
     } else {
       const biller = await this.billerRepo!.findOne({ where: { id: billerId! } });
       if (!biller) throw new BillerNotAvailableError(String(billerId));
-      feeStrategyType = this.normalizeFeeStrategy(biller.feeStrategyType);
-      feeConfig = this.parseFeeConfig(biller.feeConfigJson) as unknown as FeeConfig;
+      const effectiveFee = await this.effectiveFeeConfig(biller);
+      feeStrategyType = effectiveFee.type;
+      feeConfig = effectiveFee.config;
       code = biller.code;
     }
     const principal = Money.parse(isQuoteRecord(quote) ? quote.billAmount : quote.billAmount);
@@ -381,6 +400,98 @@ export class BillingService {
         })),
       )
       .sort((a, b2) => a.displayOrder - b2.displayOrder);
+  }
+
+  /**
+   * The biller row stays authoritative; runtime `fees.*` values from
+   * system_configurations are used only when the row has no usable fee config
+   * (FR-24). This keeps `PATCH /admin/billers/:id` effective while making the
+   * config keys useful for seeded/placeholder rows.
+   */
+  private async effectiveFeeConfig(
+    biller: BillerEntity,
+    serviceCode?: string,
+  ): Promise<{ type: FeeStrategyType; config: FeeConfig }> {
+    const type = this.normalizeFeeStrategy(biller.feeStrategyType);
+    const billerConfig = this.parseFeeConfig(biller.feeConfigJson) as unknown as FeeConfig;
+    if (this.hasUsableFeeConfig(type, billerConfig)) return { type, config: billerConfig };
+    if (!this.runtimeConfig) return { type, config: billerConfig };
+    const kind = this.serviceKindFor(biller, serviceCode);
+    if (!kind || this.expectedFeeStrategy(kind) !== type) return { type, config: billerConfig };
+    try {
+      const config = await this.runtimeConfig.getFeeConfig(kind);
+      return Object.keys(config).length ? { type, config: config as unknown as FeeConfig } : { type, config: billerConfig };
+    } catch {
+      return { type, config: billerConfig };
+    }
+  }
+
+  private hasUsableFeeConfig(type: FeeStrategyType, config: FeeConfig): boolean {
+    const isMoney = (value: unknown): boolean => {
+      if (value === undefined || value === null || value === '') return false;
+      try {
+        Money.parse(String(value));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    switch (type) {
+      case 'FIXED':
+        return isMoney((config as { fee?: string }).fee);
+      case 'PERCENTAGE': {
+        const rate = (config as { rate?: string }).rate;
+        return (
+          rate !== undefined &&
+          rate !== null &&
+          /^\d+(\.\d+)?$/.test(String(rate)) &&
+          isMoney((config as { minimumFee?: string }).minimumFee)
+        );
+      }
+      case 'TIERED':
+        return (
+          isMoney((config as { tier1Fee?: string }).tier1Fee) &&
+          isMoney((config as { tier2Fee?: string }).tier2Fee) &&
+          isMoney((config as { threshold?: string }).threshold)
+        );
+    }
+  }
+
+  private serviceKindFor(biller: BillerEntity, serviceCode?: string): BillerServiceKind | undefined {
+    const services = biller.services ?? [];
+    const service =
+      (serviceCode ? services.find((s) => s.code === serviceCode) : undefined) ??
+      services.find((s) => s.isActive !== false) ??
+      services[0];
+    const kind = (service as { serviceKind?: BillerServiceKind } | undefined)?.serviceKind;
+    return kind ?? this.serviceKindForBiller(biller.code);
+  }
+
+  private serviceKindForBiller(billerCode: string): BillerServiceKind | undefined {
+    switch (billerCode.toUpperCase()) {
+      case 'ELECTROCO':
+        return BillerServiceKind.ELECTRICITY;
+      case 'AQUACO':
+        return BillerServiceKind.WATER;
+      case 'TOPUPNET':
+        return BillerServiceKind.MOBILE_TOPUP;
+      case 'NETCO':
+        return BillerServiceKind.INTERNET;
+      default:
+        return undefined;
+    }
+  }
+
+  private expectedFeeStrategy(kind: BillerServiceKind): FeeStrategyType {
+    switch (kind) {
+      case BillerServiceKind.ELECTRICITY:
+      case BillerServiceKind.WATER:
+        return 'FIXED';
+      case BillerServiceKind.MOBILE_TOPUP:
+        return 'PERCENTAGE';
+      case BillerServiceKind.INTERNET:
+        return 'TIERED';
+    }
   }
 
   private normalizeFeeStrategy(type: string): FeeStrategyType {

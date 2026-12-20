@@ -4,6 +4,7 @@ import { PAYMENT_STATUS_PORT } from '../../common/contracts/tokens';
 import { BillerAdapterFactory } from '../../integrations/billers/biller-adapter.factory';
 import { BillingModule } from '../billing/billing.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { SystemConfigModule } from '../system-config/system-config.module';
 import { BillerEntity } from '../billing/entities/biller.entity';
 import { BillQuoteEntity } from '../billing/entities/bill-quote.entity';
 import { AccountEntity } from '../accounts/entities/account.entity';
@@ -48,6 +49,7 @@ import { PaymentsService } from './payments.service';
   imports: [
     BillingModule,
     NotificationsModule,
+    SystemConfigModule,
     TypeOrmModule.forFeature([
       AccountEntity,
       BillerEntity,

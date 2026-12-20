@@ -1,5 +1,5 @@
 ﻿import { SystemConfigService } from '@app/modules/system-config/system-config.service';
-import { AuditAction, Role } from '@app/common/contracts/enums';
+import { AuditAction, BillerServiceKind, Role } from '@app/common/contracts/enums';
 import { ConfigNotEditableError, InvalidConfigValueError } from '@app/common/errors/errors';
 
 function actor() { return { accountId: 'admin-1', role: Role.ADMIN, tokenId: 't', tokenVersion: 1 } as any; }
@@ -11,6 +11,7 @@ describe('SystemConfigService', () => {
       ['limits.single_payment.max', { configKey: 'limits.single_payment.max', configValue: '10000.00', isRuntimeEditable: true, updatedBy: null, updatedAt: new Date() }],
       ['limits.daily_payment.basic', { configKey: 'limits.daily_payment.basic', configValue: '5000.00', isRuntimeEditable: true, updatedBy: null, updatedAt: new Date() }],
       ['fees.mobile_topup.rate_percent', { configKey: 'fees.mobile_topup.rate_percent', configValue: '1.5', isRuntimeEditable: true, updatedBy: null, updatedAt: new Date() }],
+      ['fees.mobile_topup.min_fee', { configKey: 'fees.mobile_topup.min_fee', configValue: '1.00', isRuntimeEditable: true, updatedBy: null, updatedAt: new Date() }],
     ]);
     const repo: any = {
       findByKey: jest.fn(async (k: string) => rows.get(k) ?? null),
@@ -31,6 +32,14 @@ describe('SystemConfigService', () => {
     expect(updated.value).toBe('4000.00');
     expect(rows.get('limits.daily_payment.basic').configValue).toBe('4000.00');
     expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ action: AuditAction.configUpdated, targetId: 'limits.daily_payment.basic' }), expect.anything());
+  });
+
+  it('exposes runtime fee config in the fee-strategy shape', async () => {
+    const { svc } = make();
+    await expect(svc.getFeeConfig(BillerServiceKind.MOBILE_TOPUP)).resolves.toEqual({
+      rate: '0.015',
+      minimumFee: '1.00',
+    });
   });
 
   it('rejects non-editable/core-rule keys and audits denial', async () => {

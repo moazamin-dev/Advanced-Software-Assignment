@@ -258,6 +258,122 @@
         ]
       }
     },
+    "/accounts/me/verification-request": {
+      "post": {
+        "operationId": "AccountsController_requestVerification",
+        "summary": "Request a Verified upgrade",
+        "description": "Customer-only. Creates (or returns) the pending Basic -> Verified request for the signed-in account. An admin approves or declines it.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestVerificationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verification request (pending, already verified or none).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Accounts"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "AccountsController_getMyVerificationRequest",
+        "summary": "Get my verification request",
+        "description": "Customer-only. Returns the latest Basic -> Verified request for the signed-in account.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Latest verification request or a NONE/ALREADY_VERIFIED status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Accounts"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/accounts/{id}/verification": {
       "patch": {
         "operationId": "AccountsController_upgrade",
@@ -346,6 +462,261 @@
         },
         "tags": [
           "Accounts"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/verification-requests": {
+      "get": {
+        "operationId": "AdminVerificationController_list",
+        "summary": "List verification requests",
+        "description": "Admin-only. Lists Basic -> Verified requests, optionally filtered by status.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN.",
+        "parameters": [
+          {
+            "name": "status",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verification requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Admin Verification"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/verification-requests/{id}/approve": {
+      "post": {
+        "operationId": "AdminVerificationController_approve",
+        "summary": "Approve a verification request",
+        "description": "Admin-only. Upgrades the account to Verified in the same transaction and audits the decision.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN.",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Verification request id.",
+            "schema": {}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideVerificationRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Approved request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. Duplicate/idempotency conflict, invalid state transition, insufficient funds, or business-rule conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Admin Verification"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/verification-requests/{id}/decline": {
+      "post": {
+        "operationId": "AdminVerificationController_decline",
+        "summary": "Decline a verification request",
+        "description": "Admin-only. Declines the request with an audited reason; the account stays Basic.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN.",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Verification request id.",
+            "schema": {}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideVerificationRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Declined request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. Duplicate/idempotency conflict, invalid state transition, insufficient funds, or business-rule conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Admin Verification"
         ],
         "security": [
           {
@@ -690,6 +1061,467 @@
         },
         "tags": [
           "Wallets"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/payments": {
+      "post": {
+        "operationId": "PaymentsController_pay",
+        "summary": "Pay a quote",
+        "description": "Executes a payment for a previously created quote. Requires the Idempotency-Key header (generate a new value per payment; reuse only when retrying the same request). Payer is the authenticated actor. Status semantics: 200 for final success states, 202 for UNKNOWN/FUNDS_HELD (async resolution via TopUpNet callback/reconciliation), 422 for REJECTED. Amounts are EGP exact decimals; business date is Cairo-based. Duplicate in-progress/quote conflicts return 409.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER, AGENT.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique key for safe payment retries (new value per payment; reuse only when retrying the same request).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Payment completed/failed-final as returned by orchestrator (see response status field)."
+          },
+          "202": {
+            "description": "Payment is UNKNOWN or FUNDS_HELD and may be resolved asynchronously by callback/reconciliation."
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. Duplicate/idempotency conflict, invalid state transition, insufficient funds, or business-rule conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable entity. Request was understood but could not be completed (e.g. payment rejected).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Payments"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/billers": {
+      "get": {
+        "operationId": "BillingController_listBillers",
+        "summary": "List active billers (billing view)",
+        "description": "Returns active billers available for quoting/payment. Authenticated endpoint (any logged-in role) in this controller; see also public /catalog/billers for catalog fields.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER, AGENT, ADMIN, SUPPORT, AUDITOR, FINANCE_ANALYST.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "List of active billers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "billers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Billing / Quotes"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/quotes": {
+      "post": {
+        "operationId": "BillingController_createQuote",
+        "summary": "Create a payment quote",
+        "description": "Creates/returns a quote for a biller inquiry. Amounts are EGP decimal strings (exact domain handling). Quote validity/expiry is enforced server-side. Agents may quote for a customer (customerId honored only for AGENT); customers quote for themselves.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER, AGENT.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Quote created/found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable (upstream biller/integration unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Billing / Quotes"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/config": {
+      "get": {
+        "operationId": "SystemConfigController_list",
+        "summary": "List system configuration",
+        "description": "Admin-only. Lists runtime system configuration keys and values.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Config entries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Admin Config"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/config/{key}": {
+      "patch": {
+        "operationId": "SystemConfigController_update",
+        "summary": "Update system configuration key",
+        "description": "Admin-only. Updates a runtime-editable config key. Requires a reason (audited). Some keys may be non-editable and return 403/validation errors.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN.",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "description": "Configuration key.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSystemConfigDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated config entry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Admin Config"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/reports/daily-totals": {
+      "get": {
+        "operationId": "AdminReportsController_getDailyTotals",
+        "summary": "Get daily totals report",
+        "description": "Admin-only. Returns daily totals for the given Cairo business date (YYYY-MM-DD). Money totals are EGP exact decimals.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN.",
+        "parameters": [
+          {
+            "name": "date",
+            "required": true,
+            "in": "query",
+            "description": "Cairo business date (YYYY-MM-DD).",
+            "schema": {
+              "example": "2026-12-18",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daily totals report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Admin Reports"
         ],
         "security": [
           {
@@ -1714,217 +2546,6 @@
         ]
       }
     },
-    "/admin/config": {
-      "get": {
-        "operationId": "SystemConfigController_list",
-        "summary": "List system configuration",
-        "description": "Admin-only. Lists runtime system configuration keys and values.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN.",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Config entries.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": true
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Admin Config"
-        ],
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/admin/config/{key}": {
-      "patch": {
-        "operationId": "SystemConfigController_update",
-        "summary": "Update system configuration key",
-        "description": "Admin-only. Updates a runtime-editable config key. Requires a reason (audited). Some keys may be non-editable and return 403/validation errors.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN.",
-        "parameters": [
-          {
-            "name": "key",
-            "required": true,
-            "in": "path",
-            "description": "Configuration key.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateSystemConfigDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Updated config entry.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Admin Config"
-        ],
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/admin/reports/daily-totals": {
-      "get": {
-        "operationId": "AdminReportsController_getDailyTotals",
-        "summary": "Get daily totals report",
-        "description": "Admin-only. Returns daily totals for the given Cairo business date (YYYY-MM-DD). Money totals are EGP exact decimals.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN.",
-        "parameters": [
-          {
-            "name": "date",
-            "required": true,
-            "in": "query",
-            "description": "Cairo business date (YYYY-MM-DD).",
-            "schema": {
-              "example": "2026-12-18",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Daily totals report.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Admin Reports"
-        ],
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
     "/support/payments/{reference}": {
       "get": {
         "operationId": "SupportController_getPayment",
@@ -2302,6 +2923,342 @@
         ]
       }
     },
+    "/reconciliation/netco/batch": {
+      "post": {
+        "operationId": "ReconciliationController_uploadNetCoBatch",
+        "summary": "Upload the daily NetCo batch",
+        "description": "Admin/Finance Analyst only. Moves FundsHeld NetCo payments for the Cairo business date to SentToBiller and returns the generated CSV batch file. No live biller call or timeout applies.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN, FINANCE_ANALYST.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadNetCoBatchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Generated batch file and number of payments uploaded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Reconciliation"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/reconciliation/batches/{billerCode}": {
+      "post": {
+        "operationId": "ReconciliationController_uploadBatch",
+        "summary": "Upload a daily batch for a biller",
+        "description": "Admin/Finance Analyst only. Moves FundsHeld payments of the selected biller for the Cairo business date to SentToBiller and returns the generated CSV batch file. Batch billers have no live call or timeout.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN, FINANCE_ANALYST.",
+        "parameters": [
+          {
+            "name": "billerCode",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "NETCO",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadNetCoBatchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Generated batch file and number of payments uploaded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Reconciliation"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/reconciliation/netco/results": {
+      "post": {
+        "operationId": "ReconciliationController_importNetCoResults",
+        "summary": "Import the NetCo result file",
+        "description": "Admin/Finance Analyst only. Resolves SentToBiller NetCo payments from the next-morning result CSV: PAID -> Completed (+ capture/commission), REFUSED -> Failed -> Refunded (+ release). Missing, duplicate, malformed or unknown lines are flagged and never refunded automatically.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN, FINANCE_ANALYST.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportNetCoResultsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result-file processing summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Reconciliation"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/reconciliation/batches/{billerCode}/results": {
+      "post": {
+        "operationId": "ReconciliationController_importBatchResults",
+        "summary": "Import a biller batch result file",
+        "description": "Admin/Finance Analyst only. Resolves SentToBiller payments of the selected biller from its result CSV. NetCo: PAID -> Completed (+ capture/commission), REFUSED -> Failed -> Refunded (+ release). Missing, duplicate, malformed or unknown lines are flagged and never refunded automatically.\n\nAuthentication: Bearer JWT required. Allowed roles: ADMIN, FINANCE_ANALYST.",
+        "parameters": [
+          {
+            "name": "billerCode",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "NETCO",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportNetCoResultsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result-file processing summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Reconciliation"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/callbacks/topupnet": {
       "post": {
         "operationId": "BillerCallbacksController_topupNet",
@@ -2368,256 +3325,6 @@
           "Callbacks"
         ]
       }
-    },
-    "/payments": {
-      "post": {
-        "operationId": "PaymentsController_pay",
-        "summary": "Pay a quote",
-        "description": "Executes a payment for a previously created quote. Requires the Idempotency-Key header (generate a new value per payment; reuse only when retrying the same request). Payer is the authenticated actor. Status semantics: 200 for final success states, 202 for UNKNOWN/FUNDS_HELD (async resolution via TopUpNet callback/reconciliation), 422 for REJECTED. Amounts are EGP exact decimals; business date is Cairo-based. Duplicate in-progress/quote conflicts return 409.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER, AGENT.",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "Unique key for safe payment retries (new value per payment; reuse only when retrying the same request).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreatePaymentDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Payment completed/failed-final as returned by orchestrator (see response status field)."
-          },
-          "202": {
-            "description": "Payment is UNKNOWN or FUNDS_HELD and may be resolved asynchronously by callback/reconciliation."
-          },
-          "400": {
-            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict. Duplicate/idempotency conflict, invalid state transition, insufficient funds, or business-rule conflict.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable entity. Request was understood but could not be completed (e.g. payment rejected).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Payments"
-        ],
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/billers": {
-      "get": {
-        "operationId": "BillingController_listBillers",
-        "summary": "List active billers (billing view)",
-        "description": "Returns active billers available for quoting/payment. Authenticated endpoint (any logged-in role) in this controller; see also public /catalog/billers for catalog fields.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER, AGENT, ADMIN, SUPPORT, AUDITOR, FINANCE_ANALYST.",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "List of active billers.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "billers": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": true
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Billing / Quotes"
-        ],
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/quotes": {
-      "post": {
-        "operationId": "BillingController_createQuote",
-        "summary": "Create a payment quote",
-        "description": "Creates/returns a quote for a biller inquiry. Amounts are EGP decimal strings (exact domain handling). Quote validity/expiry is enforced server-side. Agents may quote for a customer (customerId honored only for AGENT); customers quote for themselves.\n\nAuthentication: Bearer JWT required. Allowed roles: CUSTOMER, AGENT.",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateQuoteDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Quote created/found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request / validation error. Returns the standard error envelope (code, message, details).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated. Missing, invalid, or expired bearer token.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden. Authenticated but not allowed (role, ownership, blocked/locked account, velocity block).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable (upstream biller/integration unavailable).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Billing / Quotes"
-        ],
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
     }
   },
   "info": {
@@ -2677,6 +3384,17 @@
           "code",
           "message"
         ]
+      },
+      "RequestVerificationDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "example": "National ID and utility bill attached",
+            "description": "Optional note for the admin reviewing the request.",
+            "maxLength": 500
+          }
+        }
       },
       "UpgradeVerificationDto": {
         "type": "object",
@@ -2756,6 +3474,21 @@
           "verificationLevel",
           "status",
           "createdAt"
+        ]
+      },
+      "DecideVerificationRequestDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "KYC documents reviewed",
+            "minLength": 5,
+            "maxLength": 255,
+            "description": "Decision reason stored in the audit trail."
+          }
+        },
+        "required": [
+          "reason"
         ]
       },
       "WalletBalanceResponseDto": {
@@ -3024,6 +3757,78 @@
           "agentWalletId",
           "agentAvailableBalance",
           "createdAt"
+        ]
+      },
+      "CreatePaymentDto": {
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "example": "1001",
+            "description": "Quote id to pay."
+          },
+          "customerId": {
+            "type": "string",
+            "example": "42",
+            "description": "Agent-only compatibility hint for legacy in-memory quotes; never used as payer identity."
+          }
+        },
+        "required": [
+          "quoteId"
+        ]
+      },
+      "CreateQuoteDto": {
+        "type": "object",
+        "properties": {
+          "billerCode": {
+            "type": "string",
+            "example": "TOPUPNET",
+            "description": "Biller code."
+          },
+          "subscriberIdentifier": {
+            "type": "string",
+            "example": "01000000000",
+            "description": "Subscriber/account identifier as required by the biller service."
+          },
+          "serviceCode": {
+            "type": "string",
+            "example": "MOBILE_TOPUP",
+            "description": "Service code when the biller has multiple services."
+          },
+          "requestedAmount": {
+            "type": "string",
+            "example": "50.00",
+            "description": "Requested amount as EGP decimal string (up to 2 dp). Required for amount-entry billers (e.g. TopUpNet)."
+          },
+          "customerId": {
+            "type": "string",
+            "example": "42",
+            "description": "Customer account id. Only honored for AGENT quotes; customers quote for themselves."
+          }
+        },
+        "required": [
+          "billerCode",
+          "subscriberIdentifier"
+        ]
+      },
+      "UpdateSystemConfigDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "example": "true",
+            "description": "New config value (string-encoded; validated by server by key)."
+          },
+          "reason": {
+            "type": "string",
+            "example": "Enable feature for pilot",
+            "minLength": 5,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "value",
+          "reason"
         ]
       },
       "RegisterDto": {
@@ -3379,26 +4184,6 @@
           }
         }
       },
-      "UpdateSystemConfigDto": {
-        "type": "object",
-        "properties": {
-          "value": {
-            "type": "string",
-            "example": "true",
-            "description": "New config value (string-encoded; validated by server by key)."
-          },
-          "reason": {
-            "type": "string",
-            "example": "Enable feature for pilot",
-            "minLength": 5,
-            "maxLength": 255
-          }
-        },
-        "required": [
-          "value",
-          "reason"
-        ]
-      },
       "SupportReasonDto": {
         "type": "object",
         "properties": {
@@ -3427,56 +4212,31 @@
           }
         }
       },
-      "CreatePaymentDto": {
+      "UploadNetCoBatchDto": {
         "type": "object",
         "properties": {
-          "quoteId": {
+          "businessDate": {
             "type": "string",
-            "example": "1001",
-            "description": "Quote id to pay."
-          },
-          "customerId": {
-            "type": "string",
-            "example": "42",
-            "description": "Agent-only compatibility hint for legacy in-memory quotes; never used as payer identity."
+            "example": "2026-12-20",
+            "description": "Cairo business date of the payments to upload. Defaults to today in Africa/Cairo."
           }
-        },
-        "required": [
-          "quoteId"
-        ]
+        }
       },
-      "CreateQuoteDto": {
+      "ImportNetCoResultsDto": {
         "type": "object",
         "properties": {
-          "billerCode": {
+          "raw": {
             "type": "string",
-            "example": "TOPUPNET",
-            "description": "Biller code."
+            "description": "NetCo result CSV: paylinkReference,status,billerReference,amountPiasters (status PAID or REFUSED)."
           },
-          "subscriberIdentifier": {
+          "businessDate": {
             "type": "string",
-            "example": "01000000000",
-            "description": "Subscriber/account identifier as required by the biller service."
-          },
-          "serviceCode": {
-            "type": "string",
-            "example": "MOBILE_TOPUP",
-            "description": "Service code when the biller has multiple services."
-          },
-          "requestedAmount": {
-            "type": "string",
-            "example": "50.00",
-            "description": "Requested amount as EGP decimal string (up to 2 dp). Required for amount-entry billers (e.g. TopUpNet)."
-          },
-          "customerId": {
-            "type": "string",
-            "example": "42",
-            "description": "Customer account id. Only honored for AGENT quotes; customers quote for themselves."
+            "example": "2026-12-20",
+            "description": "Optional Cairo business date recorded with flagged discrepancies."
           }
         },
         "required": [
-          "billerCode",
-          "subscriberIdentifier"
+          "raw"
         ]
       }
     }
