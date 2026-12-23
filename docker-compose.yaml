@@ -10,7 +10,7 @@ x-app-env: &app-env
   NOTIFICATION_RETRY_DELAYS_SECONDS: ${NOTIFICATION_RETRY_DELAYS_SECONDS:-10,45,150}
 
 x-mock-biller: &mock-biller
-  image: node:22.23.5-alpine3.23
+  image: node:26.14.0-alpine3.23
   working_dir: /srv
   command: ["node", "server.js"]
   volumes:
@@ -189,7 +189,7 @@ services:
       - "127.0.0.1:${MOCK_NETCO_PORT:-18084}:8080"
 
   mock-sms:
-    image: node:22.23.5-alpine3.23
+    image: node:26.14.0-alpine3.23
     working_dir: /srv
     command: ["node", "server.js"]
     volumes:
