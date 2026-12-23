@@ -42,7 +42,7 @@
     "decimal.js": "^10.4.3",
     "dotenv": "^16.4.5",
     "fast-xml-parser": "^5.12.1",
-    "ioredis": "^5.11.1",
+    "ioredis": "^6.2.0",
     "joi": "^17.13.3",
     "pg": "^8.13.1",
     "reflect-metadata": "^0.2.2",
